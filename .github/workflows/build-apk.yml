@@ -47,7 +47,9 @@ jobs:
           java-version: "21"
 
       - name: 配置 Android SDK 与自动接收协议
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: 接受 Android SDK 许可（确保自动下载 API 36.1 平台包）
         run: |
