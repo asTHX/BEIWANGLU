@@ -70,6 +70,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+private fun getGoogleWebClientId(context: Context): String? =
+    context.getString(R.string.default_web_client_id).trim().takeIf { it.isNotEmpty() }
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -81,9 +84,8 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (e: Exception) {
+    val clientId = getGoogleWebClientId(context)
+    if (clientId == null) {
         onUnauthenticated()
         return
     }
@@ -124,10 +126,9 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (e: Exception) {
-        onAuthError("未找到 Google 登录配置 (default_web_client_id)")
+    val clientId = getGoogleWebClientId(context)
+    if (clientId == null) {
+        onAuthError("未配置 Google 登录，缺少 default_web_client_id")
         return
     }
 
