@@ -1,0 +1,814 @@
+package com.example.ui.pomodoro
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AllInclusive
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.system.PomodoroEngineState
+import com.example.system.PomodoroPhase
+import com.example.system.PomodoroTimerMode
+import com.example.ui.components.AtelierOutlinedButton
+import com.example.ui.components.LiveBreathingDot
+import com.example.ui.theme.CampusDepth
+import com.example.ui.theme.CampusMotion
+import com.example.ui.theme.CampusShapeTokens
+import com.example.ui.theme.ChronoTypography
+import com.example.ui.theme.EmphasizedTypography
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalReducedMotion
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Sculptural Chrono-Paper Atelier segmented mode pill tray (倒计时 / 正计时).
+ */
+@Composable
+internal fun PomodoroModeToggle(
+    currentMode: PomodoroTimerMode,
+    accentColor: Color,
+    onSelectMode: (PomodoroTimerMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val modes = PomodoroTimerMode.entries
+
+    Surface(
+        shape = CampusShapeTokens.pill,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = CampusDepth.hairlineBorder(),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            modes.forEach { mode ->
+                val selected = currentMode == mode
+                val displayLabel = if (mode == PomodoroTimerMode.COUNTDOWN) "倒计时" else "心流正计时"
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) CampusDepth.editorialCardContainer() else Color.Transparent,
+                    animationSpec = CampusMotion.effectsFast(),
+                    label = "pomo_mode_bg_${mode.name}"
+                )
+                val pillFg by animateColorAsState(
+                    targetValue = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = CampusMotion.effectsFast(),
+                    label = "pomo_mode_fg_${mode.name}"
+                )
+
+                Surface(
+                    shape = CampusShapeTokens.pill,
+                    color = pillBg,
+                    border = if (selected) CampusDepth.hairlineBorder(highlightColor = accentColor.copy(alpha = 0.42f)) else null,
+                    shadowElevation = if (selected && !CampusDepth.isDarkTheme()) 1.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(CampusShapeTokens.pill)
+                        .clickable(role = Role.Tab) {
+                            if (!selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectMode(mode)
+                            }
+                        }
+                        .testTag(
+                            if (mode == PomodoroTimerMode.COUNTDOWN) {
+                                "pomodoro_mode_countdown"
+                            } else {
+                                "pomodoro_mode_stopwatch"
+                            }
+                        )
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (mode == PomodoroTimerMode.COUNTDOWN) {
+                                Icons.Filled.Timer
+                            } else {
+                                Icons.Filled.AllInclusive
+                            },
+                            contentDescription = null,
+                            tint = pillFg,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = displayLabel,
+                            style = if (selected) EmphasizedTypography.labelLarge else MaterialTheme.typography.labelLarge,
+                            color = pillFg,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Animated 4-bar miniature acoustic waveform visualizing live ambient soundscape playback.
+ * Cleanly freezes to a balanced architectural silhouette when paused or reduced-motion is enabled.
+ */
+@Composable
+internal fun LiveSoundscapeMiniBars(
+    isPlaying: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+    barWidth: Dp = 2.5.dp,
+    maxBarHeight: Dp = 12.dp
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val phase = if (isPlaying && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "soundscape_bars")
+        val value by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1250, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "soundscape_phase"
+        )
+        value
+    } else {
+        0f
+    }
+
+    val ratios = remember(phase, isPlaying) {
+        if (!isPlaying) {
+            listOf(0.32f, 0.56f, 0.42f, 0.28f)
+        } else {
+            listOf(
+                0.35f + 0.55f * ((sin(phase) + 1f) / 2f),
+                0.35f + 0.65f * ((sin(phase + 1.3f) + 1f) / 2f),
+                0.35f + 0.58f * ((sin(phase + 2.6f) + 1f) / 2f),
+                0.30f + 0.50f * ((sin(phase + 3.9f) + 1f) / 2f)
+            )
+        }
+    }
+
+    Row(
+        modifier = modifier.height(maxBarHeight),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ratios.forEach { ratio ->
+            Box(
+                modifier = Modifier
+                    .width(barWidth)
+                    .height(maxBarHeight * ratio.coerceIn(0.25f, 1f))
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+    }
+}
+
+/**
+ * Swiss Chronograph Focus Dial:
+ * - 60 machined minute index ticks (5-minute primary cardinal indices)
+ * - Soft breathing Sanctuary aura when active (honors [LocalReducedMotion])
+ * - High-precision tabular JetBrains Mono readout (`tnum`, zero horizontal jitter)
+ */
+@Composable
+internal fun PomodoroDialRing(
+    state: PomodoroEngineState,
+    ringPrimaryColor: Color,
+    ringSecondaryColor: Color,
+    trackColor: Color,
+    onTimeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val haptic = LocalHapticFeedback.current
+
+    val rawProgress = when (state.timerMode) {
+        PomodoroTimerMode.COUNTDOWN -> {
+            if (state.totalSeconds > 0) {
+                (state.remainingSeconds.toFloat() / state.totalSeconds.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        }
+        PomodoroTimerMode.STOPWATCH -> {
+            if (state.elapsedSeconds == 0) {
+                0f
+            } else {
+                val secInMinute = state.elapsedSeconds % 60
+                if (secInMinute == 0) 1f else secInMinute / 60f
+            }
+        }
+    }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = if (reducedMotion) CampusMotion.effectsFast() else tween(durationMillis = 360),
+        label = "pomodoro_ring_progress"
+    )
+
+    val breathingAura = if (state.isRunning && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "dial_breathing")
+        val value by transition.animateFloat(
+            initialValue = 0.06f,
+            targetValue = 0.16f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "dial_aura_alpha"
+        )
+        value
+    } else {
+        0.07f
+    }
+
+    val canEditDuration = state.timerMode == PomodoroTimerMode.COUNTDOWN &&
+        !state.currentPhase.isBreak &&
+        !state.isRunning
+
+    val formattedTime = state.formattedDisplayTime()
+    val timeFontSize = if (formattedTime.length >= 8) 36.sp else 48.sp
+
+    val badgeLabel: String? = when {
+        state.timerMode == PomodoroTimerMode.STOPWATCH && state.isRunning -> "心流计秒"
+        state.currentPhase == PomodoroPhase.LONG_BREAK -> "长休息"
+        state.currentPhase == PomodoroPhase.SHORT_BREAK -> "短休息"
+        state.ambientEnabled -> state.selectedAmbience
+        state.isRunning -> "深度专注"
+        else -> null
+    }
+
+    val majorTickColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.42f)
+    val minorTickColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
+    val dialSurfaceColor = CampusDepth.editorialCardContainer()
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.size(258.dp)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val outerStrokeWidth = 10.dp.toPx()
+            val haloWidth = 24.dp.toPx()
+            val centerPt = Offset(size.width / 2f, size.height / 2f)
+            val mainRadius = (size.minDimension - haloWidth) / 2f
+            val arcDiameter = mainRadius * 2f
+            val topLeft = Offset(centerPt.x - mainRadius, centerPt.y - mainRadius)
+            val arcSize = Size(arcDiameter, arcDiameter)
+
+            // 1. Subtle radial breathing aura behind dial face
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        ringPrimaryColor.copy(alpha = breathingAura),
+                        ringPrimaryColor.copy(alpha = breathingAura * 0.25f),
+                        Color.Transparent
+                    ),
+                    center = centerPt,
+                    radius = size.minDimension * 0.52f
+                ),
+                radius = size.minDimension * 0.52f,
+                center = centerPt
+            )
+
+            // 2. Crisp recessed inner watch face
+            drawCircle(
+                color = dialSurfaceColor.copy(alpha = 0.86f),
+                radius = mainRadius - outerStrokeWidth * 0.65f,
+                center = centerPt
+            )
+
+            // 3. 60 Swiss horology index ticks tucked inside the outer progress ring
+            val tickOuterR = mainRadius - outerStrokeWidth - 5.dp.toPx()
+            for (tick in 0 until 60) {
+                val isMajor = tick % 5 == 0
+                val angleDeg = -90.0 + tick * 6.0
+                val angleRad = Math.toRadians(angleDeg)
+                val tickLen = if (isMajor) 7.5.dp.toPx() else 3.8.dp.toPx()
+                val tickInnerR = tickOuterR - tickLen
+                val tickProgress = tick / 60f
+                val isLit = animatedProgress > 0f && tickProgress <= animatedProgress
+
+                val start = Offset(
+                    x = centerPt.x + (tickInnerR * cos(angleRad)).toFloat(),
+                    y = centerPt.y + (tickInnerR * sin(angleRad)).toFloat()
+                )
+                val end = Offset(
+                    x = centerPt.x + (tickOuterR * cos(angleRad)).toFloat(),
+                    y = centerPt.y + (tickOuterR * sin(angleRad)).toFloat()
+                )
+                drawLine(
+                    color = when {
+                        isLit && isMajor -> ringPrimaryColor.copy(alpha = 0.72f)
+                        isLit -> ringPrimaryColor.copy(alpha = 0.34f)
+                        isMajor -> majorTickColor
+                        else -> minorTickColor
+                    },
+                    start = start,
+                    end = end,
+                    strokeWidth = if (isMajor) 1.5.dp.toPx() else 1.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // 4. Outer track ring
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
+            )
+
+            // 5. Active progress sweep arc + luminous indicator jewel
+            val sweepAngle = 360f * animatedProgress
+            if (sweepAngle > 0.5f) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(ringPrimaryColor, ringSecondaryColor, ringPrimaryColor),
+                        center = centerPt
+                    ),
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
+                )
+
+                val angleRad = Math.toRadians((-90f + sweepAngle).toDouble())
+                val headCenter = Offset(
+                    x = centerPt.x + (mainRadius * cos(angleRad)).toFloat(),
+                    y = centerPt.y + (mainRadius * sin(angleRad)).toFloat()
+                )
+                drawCircle(
+                    color = ringPrimaryColor.copy(alpha = 0.30f),
+                    radius = 7.5.dp.toPx(),
+                    center = headCenter
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 3.6.dp.toPx(),
+                    center = headCenter
+                )
+            }
+        }
+
+        // Center Typography Stack
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            AnimatedVisibility(
+                visible = badgeLabel != null,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(180))
+            ) {
+                if (badgeLabel != null) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Surface(
+                            color = ringPrimaryColor.copy(alpha = 0.13f),
+                            shape = CampusShapeTokens.pill,
+                            border = CampusDepth.hairlineBorder(
+                                highlightColor = ringPrimaryColor.copy(alpha = 0.28f)
+                            ),
+                            modifier = Modifier.testTag("pomodoro_dial_badge")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                if (state.ambientEnabled) {
+                                    LiveSoundscapeMiniBars(
+                                        isPlaying = state.isRunning || !state.syncAmbientWithTimer,
+                                        color = ringPrimaryColor,
+                                        maxBarHeight = 10.dp
+                                    )
+                                } else if (state.isRunning) {
+                                    LiveBreathingDot(color = ringPrimaryColor, size = 5.5.dp)
+                                }
+                                Text(
+                                    text = badgeLabel,
+                                    style = ChronoTypography.eyebrowCode,
+                                    color = ringPrimaryColor,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                }
+            }
+
+            // Interactive Time Display (tapping in idle countdown opens custom duration sheet)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .heightIn(min = 52.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .then(
+                        if (canEditDuration) {
+                            Modifier.clickable(role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTimeClick()
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("pomodoro_timer_display_hitbox")
+            ) {
+                Text(
+                    text = formattedTime,
+                    style = ChronoTypography.heroClock.copy(
+                        fontSize = timeFontSize,
+                        lineHeight = timeFontSize * 1.1f,
+                        letterSpacing = (-1.4).sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.testTag("pomodoro_timer_display")
+                )
+            }
+
+            AnimatedVisibility(
+                visible = canEditDuration,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150))
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Tune,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "轻触调时长",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PomodoroCycleDotsIndicator(
+    completedInCycle: Int,
+    totalRounds: Int,
+    isBreak: Boolean,
+    isLongBreak: Boolean,
+    isRunning: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val activeRoundIndex = completedInCycle.coerceIn(0, (totalRounds - 1).coerceAtLeast(0))
+
+    Row(
+        modifier = modifier.testTag("pomodoro_cycle_indicator"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for (i in 0 until totalRounds) {
+            val isCompletedDot = i < completedInCycle
+            val isCurrentDot = !isBreak && i == activeRoundIndex && completedInCycle < totalRounds
+            val dotWidth by animateDpAsState(
+                targetValue = if (isCurrentDot) 24.dp else 7.dp,
+                animationSpec = CampusMotion.expressiveSpatial(),
+                label = "cycle_dot_width_$i"
+            )
+            val dotColor by animateColorAsState(
+                targetValue = when {
+                    isCompletedDot -> accentColor
+                    isCurrentDot && isRunning -> accentColor.copy(alpha = 0.88f)
+                    isCurrentDot -> accentColor.copy(alpha = 0.36f)
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                },
+                animationSpec = CampusMotion.effectsDefault(),
+                label = "cycle_dot_color_$i"
+            )
+            Box(
+                modifier = Modifier
+                    .height(7.dp)
+                    .width(dotWidth)
+                    .clip(CircleShape)
+                    .background(dotColor)
+                    .testTag("pomodoro_cycle_dot_$i")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CustomDurationBottomSheet(
+    initialMinutes: Int,
+    accentColor: Color,
+    onDismiss: () -> Unit,
+    onConfirmMinutes: (Int) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var sliderValue by remember(initialMinutes) {
+        mutableFloatStateOf(initialMinutes.coerceIn(5, 120).toFloat())
+    }
+    val selectedMinutes = sliderValue.roundToInt().coerceIn(5, 120)
+    val quickOptions = remember { listOf(15, 25, 35, 45, 60, 90, 120) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = CampusShapeTokens.extraLargeTop,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+        dragHandle = {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "FOCUS DURATION",
+                style = ChronoTypography.eyebrowCode,
+                color = accentColor
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "自定义专注时长",
+                style = EmphasizedTypography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "支持 5 ~ 120 分钟自由设定",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Surface(
+                color = CampusDepth.editorialCardContainer(),
+                shape = MaterialTheme.shapes.large,
+                border = CampusDepth.hairlineBorder(highlightColor = accentColor.copy(alpha = 0.32f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 26.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Text(
+                        text = "$selectedMinutes",
+                        style = ChronoTypography.heroClock.copy(fontSize = 48.sp, lineHeight = 52.sp),
+                        color = accentColor,
+                        modifier = Modifier.testTag("custom_duration_value_text")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "分钟",
+                        style = EmphasizedTypography.titleMedium,
+                        color = accentColor,
+                        modifier = Modifier.padding(bottom = 6.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Fine-tune nudge pills (48.dp touch target)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(-5, -1, +1, +5).forEach { delta ->
+                    val label = if (delta > 0) "+${delta}m" else "${delta}m"
+                    Surface(
+                        shape = CampusShapeTokens.pill,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = CampusDepth.hairlineBorder(),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(CampusShapeTokens.pill)
+                            .clickable(role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                sliderValue = (selectedMinutes + delta).coerceIn(5, 120).toFloat()
+                            }
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = ChronoTypography.telemetryPill,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Slider(
+                value = sliderValue,
+                onValueChange = { sliderValue = it },
+                valueRange = 5f..120f,
+                colors = SliderDefaults.colors(
+                    thumbColor = accentColor,
+                    activeTrackColor = accentColor,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pomodoro_custom_duration_slider")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf("05m", "60m", "120m").forEach { mark ->
+                    Text(
+                        text = mark,
+                        style = ChronoTypography.eyebrowCode,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                quickOptions.forEach { mins ->
+                    val isSelected = selectedMinutes == mins
+                    Surface(
+                        shape = CampusShapeTokens.pill,
+                        color = if (isSelected) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = CampusDepth.hairlineBorder(
+                            highlightColor = if (isSelected) accentColor.copy(alpha = 0.55f) else null
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(CampusShapeTokens.pill)
+                            .clickable(role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                sliderValue = mins.toFloat()
+                            }
+                            .testTag("custom_duration_preset_$mins")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "${mins}m",
+                                style = ChronoTypography.telemetryPill,
+                                color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AtelierOutlinedButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onConfirmMinutes(selectedMinutes)
+                    },
+                    modifier = Modifier
+                        .weight(1.45f)
+                        .heightIn(min = 48.dp)
+                        .testTag("pomodoro_custom_duration_confirm"),
+                    shape = CampusShapeTokens.pill,
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor)
+                ) {
+                    Text(
+                        text = "应用 $selectedMinutes 分钟",
+                        style = EmphasizedTypography.labelLarge
+                    )
+                }
+            }
+        }
+    }
+}

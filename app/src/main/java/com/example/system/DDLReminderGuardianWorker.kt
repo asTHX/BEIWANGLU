@@ -1,0 +1,232 @@
+package com.example.system
+
+import android.content.Context
+import android.util.Log
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.example.data.local.LocalMemoStore
+import com.example.data.model.MemoItem
+import com.example.widget.DDLAppWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+/**
+ * WorkManager + AlarmManager Dual-Engine Guardian Worker:
+ * 1. Periodically wakes up every 1 hour under system JobScheduler supervision.
+ * 2. Detects genuinely missed reminder stages within the last 30 minutes (never firing historical
+ *    stages that occurred before the memo was created/scheduled) and sends catch-up notifications.
+ * 3. Re-verifies and re-schedules AlarmManager exact alarms & the Daily Auto-Wake Pulse.
+ * 4. Pushes the Morning Daily DDL Digest (07:00~10:59) when enabled and pending tasks exist.
+ * 5. Refreshes the ongoing notification bar & desktop widget.
+ */
+class DDLReminderGuardianWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        try {
+            val context = applicationContext
+            MemoTimeEngine.syncRequireManualCheckPreference(context)
+            val now = System.currentTimeMillis()
+            val rawMemos = LocalMemoStore.readMemosSnapshotDirect(context)
+            val allMemos = rawMemos.map { memo ->
+                val rolled = MemoTimeEngine.rollRecurringMemoIfNeeded(memo, now)
+                if (rolled != null) {
+                    LocalMemoStore.updateMemoDirect(context, rolled)
+                    rolled
+                } else {
+                    memo
+                }
+            }
+            val activeMemos = allMemos.filter { !it.isCompleted }
+
+            // 1. Check for genuinely missed reminder stages BEFORE rescheduling updates scheduledAt timestamps
+            val smartConfig = SmartDdlReminderConfig.load(context)
+            val catchUpWindowStart = now - 30 * 60_000L
+            activeMemos.forEach { rawMemo ->
+                val memo = MemoTimeEngine.normalizeMemoBounds(rawMemo)
+                val effEnd = MemoTimeEngine.effectiveDeadlineMillis(memo)
+                if (effEnd > 0L && effEnd + 30 * 60_000L > now && memo.reminderOffsetMinutes >= 0) {
+                    val scheduledAt = getMemoScheduledAt(context, memo.id)
+                    val candidateStages = getAllCandidateStages(memo, smartConfig)
+                    val missedStage = candidateStages.lastOrNull { stage ->
+                        stage.triggerMillis in catchUpWindowStart..now &&
+                            (scheduledAt <= 0L || stage.triggerMillis >= scheduledAt - 60_000L)
+                    }
+                    if (missedStage != null && !wasStageAlreadyNotified(context, memo.id, missedStage.triggerMillis)) {
+                        markStageNotified(context, memo.id, missedStage.triggerMillis)
+                        DDLNotificationHelper.showAlarmTriggeredNotification(
+                            context = context,
+                            memoId = memo.id,
+                            title = memo.title,
+                            category = memo.category,
+                            content = memo.plainContent,
+                            deadlineMillis = memo.deadlineMillis,
+                            isAllDay = memo.isAllDay,
+                            startTimeMillis = memo.startTimeMillis,
+                            stageTargetMillis = missedStage.triggerMillis,
+                            tierLabel = missedStage.tierLabel,
+                            isSystemAlarmStage = missedStage.useSystemAlarmClock,
+                            reminderMode = memo.reminderMode
+                        )
+                    }
+                }
+            }
+
+            // 2. Re-register all future AlarmManager exact alarms & daily auto-wake pulse
+            MemoAlarmScheduler.rescheduleAllActiveReminders(context, activeMemos)
+            MemoAlarmScheduler.scheduleNextDailyPulse(context)
+
+            // 3. Morning Daily DDL Digest check (07:00 ~ 10:59)
+            checkAndSendMorningDigestIfNeeded(context, activeMemos, now)
+
+            // 4. Refresh ongoing notification bar & desktop widget
+            DDLNotificationHelper.updateOngoingDDLNotification(context, allMemos)
+            DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, allMemos)
+
+            Result.success()
+        } catch (e: Exception) {
+            Log.w(TAG, "DDLReminderGuardianWorker failed, will retry", e)
+            Result.retry()
+        }
+    }
+
+    private fun getAllCandidateStages(
+        memo: MemoItem,
+        smartConfig: SmartDdlReminderConfig
+    ): List<ScheduledReminderStage> {
+        return MemoAlarmScheduler.computeEffectiveStages(memo, smartConfig)
+    }
+
+    companion object {
+        private const val TAG = "DDLGuardianWorker"
+        private const val UNIQUE_PERIODIC_WORK_NAME = "campus_ddl_periodic_guardian_v1"
+        private const val PREFS_GUARDIAN = "campus_ddl_guardian_prefs"
+        private const val KEY_LAST_DIGEST_SLOT = "last_digest_slot"
+        private const val KEY_DAILY_DIGEST_ENABLED = "daily_digest_enabled"
+        private const val MAX_STORED_NOTIFIED_STAGES = 12
+
+        fun ensurePeriodicGuardianScheduled(context: Context) {
+            try {
+                val request = PeriodicWorkRequestBuilder<DDLReminderGuardianWorker>(
+                    1, TimeUnit.HOURS,
+                    15, TimeUnit.MINUTES
+                ).build()
+                WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+                    UNIQUE_PERIODIC_WORK_NAME,
+                    ExistingPeriodicWorkPolicy.UPDATE,
+                    request
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to schedule periodic guardian worker", e)
+            }
+        }
+
+        fun runImmediateSelfCheck(context: Context) {
+            try {
+                val oneTime = OneTimeWorkRequestBuilder<DDLReminderGuardianWorker>().build()
+                WorkManager.getInstance(context.applicationContext).enqueue(oneTime)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to enqueue immediate guardian self-check", e)
+            }
+        }
+
+        fun checkAndSendMorningDigestIfNeeded(
+            context: Context,
+            activeMemos: List<MemoItem>,
+            now: Long = System.currentTimeMillis()
+        ) {
+            if (!isDailyDigestEnabled(context)) return
+            val cal = Calendar.getInstance().apply { timeInMillis = now }
+            val hour = cal.get(Calendar.HOUR_OF_DAY)
+            if (hour !in 7..10) return
+
+            val dayKey = SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date(now)) + "_MORNING"
+            val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            if (prefs.getString(KEY_LAST_DIGEST_SLOT, null) == dayKey) return
+
+            val dueTodayOrTomorrow = activeMemos.filter { memo ->
+                val effEnd = MemoTimeEngine.effectiveDeadlineMillis(memo)
+                effEnd > now && (
+                    MemoTimeEngine.isMemoOnDay(memo, now) ||
+                        MemoTimeEngine.isMemoOnDay(memo, now + 24 * 3600_000L)
+                    )
+            }.sortedBy { MemoTimeEngine.effectiveDeadlineMillis(it) }
+
+            if (dueTodayOrTomorrow.isNotEmpty()) {
+                prefs.edit().putString(KEY_LAST_DIGEST_SLOT, dayKey).apply()
+                val first = dueTodayOrTomorrow.first()
+                val digestTitle = "早安 DDL 简报：近两日共 ${dueTodayOrTomorrow.size} 项待办"
+                DDLNotificationHelper.showDailyDigestNotification(
+                    context = context,
+                    digestTitle = digestTitle,
+                    topMemo = first,
+                    totalCount = dueTodayOrTomorrow.size
+                )
+            }
+        }
+
+        fun markMemoScheduled(context: Context, memoId: String, scheduledAtMillis: Long) {
+            val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            prefs.edit().putLong("sched_$memoId", scheduledAtMillis).apply()
+        }
+
+        fun getMemoScheduledAt(context: Context, memoId: String): Long {
+            val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            return prefs.getLong("sched_$memoId", 0L)
+        }
+
+        fun markStageNotified(context: Context, memoId: String, stageMillis: Long) {
+            if (stageMillis <= 0L) return
+            val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            val existing = readNotifiedStageList(prefs, memoId)
+            val updated = (existing + stageMillis)
+                .distinct()
+                .sorted()
+                .takeLast(MAX_STORED_NOTIFIED_STAGES)
+            prefs.edit()
+                .putString("stages_$memoId", updated.joinToString(","))
+                .putLong("stage_$memoId", stageMillis)
+                .apply()
+        }
+
+        fun wasStageAlreadyNotified(context: Context, memoId: String, stageMillis: Long): Boolean {
+            if (stageMillis <= 0L) return false
+            val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            val recorded = readNotifiedStageList(prefs, memoId)
+            if (recorded.any { kotlin.math.abs(it - stageMillis) < 5 * 60_000L }) {
+                return true
+            }
+            val legacyLast = prefs.getLong("stage_$memoId", 0L)
+            return legacyLast > 0L && kotlin.math.abs(legacyLast - stageMillis) < 5 * 60_000L
+        }
+
+        private fun readNotifiedStageList(
+            prefs: android.content.SharedPreferences,
+            memoId: String
+        ): List<Long> {
+            val raw = prefs.getString("stages_$memoId", null) ?: return emptyList()
+            return raw.split(",").mapNotNull { it.trim().toLongOrNull() }
+        }
+
+        fun isDailyDigestEnabled(context: Context): Boolean {
+            val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            return prefs.getBoolean(KEY_DAILY_DIGEST_ENABLED, true)
+        }
+
+        fun setDailyDigestEnabled(context: Context, enabled: Boolean) {
+            val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            prefs.edit().putBoolean(KEY_DAILY_DIGEST_ENABLED, enabled).apply()
+        }
+    }
+}

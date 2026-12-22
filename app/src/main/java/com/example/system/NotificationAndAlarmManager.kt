@@ -1,0 +1,1321 @@
+package com.example.system
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.UserManager
+import android.provider.AlarmClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.MainActivity
+import com.example.R
+import com.example.data.local.LocalMemoStore
+import com.example.data.model.MemoItem
+import com.example.widget.DDLAppWidgetProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class WeChatBannerMessage(
+    val id: String,
+    val senderTitle: String,
+    val category: String,
+    val title: String,
+    val body: String,
+    val timeLabel: String = "刚刚"
+)
+
+object DDLNotificationHelper {
+    const val CHANNEL_ONGOING_ID = "campus_ddl_ongoing_channel"
+    const val CHANNEL_ALARM_ID = "campus_ddl_alarm_channel"
+    const val CHANNEL_WECHAT_POPUP_ID = "campus_ddl_heads_up_v4"
+    private const val LEGACY_POPUP_CHANNEL_ID = "campus_wechat_message_popup_v3"
+    private const val ONGOING_NOTIFICATION_ID = 1001
+    private const val DIGEST_NOTIFICATION_ID = 1002
+
+    private val _bannerEvents = MutableSharedFlow<WeChatBannerMessage>(extraBufferCapacity = 8)
+    val bannerEvents: SharedFlow<WeChatBannerMessage> = _bannerEvents.asSharedFlow()
+
+    fun emitInAppBanner(message: WeChatBannerMessage) {
+        _bannerEvents.tryEmit(message)
+    }
+
+    fun cancelNotification(context: Context, notificationId: Int) {
+        try {
+            NotificationManagerCompat.from(context).cancel(notificationId)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            // Clean up legacy DND-bypassing popup channel so normal reminders respect system DND
+            runCatching { manager.deleteNotificationChannel(LEGACY_POPUP_CHANNEL_ID) }
+
+            val ongoingChannel = NotificationChannel(
+                CHANNEL_ONGOING_ID,
+                context.getString(R.string.notification_channel_ongoing_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = context.getString(R.string.notification_channel_ongoing_desc)
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            }
+
+            val alarmSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val alarmAudioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
+            val alarmChannel = NotificationChannel(
+                CHANNEL_ALARM_ID,
+                context.getString(R.string.notification_channel_alarm_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(R.string.notification_channel_alarm_desc)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 300, 150, 300)
+                setSound(alarmSoundUri, alarmAudioAttrs)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+
+            val headsUpPopupChannel = NotificationChannel(
+                CHANNEL_WECHAT_POPUP_ID,
+                "备忘横幅弹窗提醒",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "日程到达提醒时间时在屏幕顶部弹出清爽横幅通知（遵循系统勿扰模式）"
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 180, 90, 180)
+                setSound(soundUri, audioAttrs)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+
+            manager.createNotificationChannel(ongoingChannel)
+            manager.createNotificationChannel(alarmChannel)
+            manager.createNotificationChannel(headsUpPopupChannel)
+        }
+    }
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    fun updateOngoingDDLNotification(context: Context, memos: List<MemoItem>, forceShow: Boolean = false) {
+        MemoTimeEngine.syncRequireManualCheckPreference(context)
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+
+        val manager = NotificationManagerCompat.from(context)
+        val ongoingEnabled = context.getSharedPreferences("campus_ddl_theme_prefs", Context.MODE_PRIVATE)
+            .getBoolean("pref_enable_ongoing_notification", true)
+        if (!ongoingEnabled && !forceShow) {
+            manager.cancel(ONGOING_NOTIFICATION_ID)
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val focusedMemos = MemoTimeEngine.selectFocusedOngoingMemos(memos, now)
+
+        if (focusedMemos.isEmpty() && !forceShow) {
+            manager.cancel(ONGOING_NOTIFICATION_ID)
+            return
+        }
+
+        val topMemo = focusedMemos.firstOrNull()
+
+        val titleText: String
+        val subtitleText: String
+        val inboxStyle: NotificationCompat.InboxStyle?
+
+        if (focusedMemos.isEmpty()) {
+            titleText = "学途备忘录"
+            subtitleText = "今日暂无紧急待办事项"
+            inboxStyle = null
+        } else if (focusedMemos.size == 1) {
+            val single = focusedMemos.first()
+            titleText = single.title
+            subtitleText = MemoTimeEngine.formatOngoingSummaryStatus(single, now)
+            inboxStyle = null
+        } else {
+            titleText = "待办事项 (共 ${focusedMemos.size} 项)"
+            subtitleText = if (topMemo != null) {
+                MemoTimeEngine.formatOngoingInboxLine(topMemo, now)
+            } else {
+                "点击查看今日待办"
+            }
+            inboxStyle = NotificationCompat.InboxStyle().also { style ->
+                style.setBigContentTitle("今日与近期核心待办 (${focusedMemos.size} 项)")
+                focusedMemos.take(5).forEach { item ->
+                    style.addLine(MemoTimeEngine.formatOngoingInboxLine(item, now))
+                }
+                if (focusedMemos.size > 5) {
+                    style.setSummaryText("还有 ${focusedMemos.size - 5} 项待办")
+                }
+            }
+        }
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(titleText)
+            .setContentText(subtitleText)
+            .setOngoing(ongoingEnabled)
+            .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(pendingIntent)
+
+        if (inboxStyle != null) {
+            builder.setStyle(inboxStyle)
+        }
+
+        val notification = builder.build()
+
+        try {
+            manager.notify(ONGOING_NOTIFICATION_ID, notification)
+        } catch (e: SecurityException) {
+            Log.w("DDLNotification", "Notification permission missing", e)
+        }
+    }
+
+    /**
+     * Triggers both an in-app top floating message banner AND a clean Android Heads-Up
+     * system notification (with quick actions 「✓ 标记完成」 and 「⏰ 延后10分钟」).
+     * Only explicit ALARM-mode reminders use the high-urgency alarm channel & full-screen intent;
+     * standard notifications appear as clean heads-up banners without hijacking the screen or bypassing DND.
+     */
+    fun showAlarmTriggeredNotification(
+        context: Context,
+        memoId: String,
+        title: String,
+        category: String = "",
+        content: String = "",
+        deadlineMillis: Long = 0L,
+        isAllDay: Boolean = false,
+        startTimeMillis: Long = 0L,
+        timeLabel: String = "刚刚",
+        stageTargetMillis: Long = 0L,
+        isSnooze: Boolean = false,
+        tierLabel: String = "",
+        isSystemAlarmStage: Boolean = false,
+        reminderMode: String = "NOTIFICATION"
+    ) {
+        val isExplicitAlarm = reminderMode == "ALARM"
+        val rawCountdownLine = MemoTimeEngine.formatTriggeredAlarmBody(
+            isAllDay = isAllDay,
+            startTimeMillis = startTimeMillis,
+            deadlineMillis = deadlineMillis,
+            content = content,
+            stageTargetMillis = stageTargetMillis,
+            isSnooze = isSnooze
+        )
+        // Avoid redundant prefixes like "「提前 5分钟」18:00 开始（还有 5分钟开始）"
+        val normalizedTier = tierLabel.trim()
+        val tierCoreToken = normalizedTier.removePrefix("提前").trim()
+        val isTierRedundant = normalizedTier.isBlank() ||
+            (tierCoreToken.isNotEmpty() && rawCountdownLine.contains(tierCoreToken)) ||
+            (normalizedTier.contains("准时") && (rawCountdownLine.contains("已开始") || rawCountdownLine.contains("已到截止")))
+
+        val countdownLine = when {
+            isExplicitAlarm && !isTierRedundant -> "闹钟提醒 · $normalizedTier · $rawCountdownLine"
+            isExplicitAlarm -> "闹钟提醒 · $rawCountdownLine"
+            !isTierRedundant -> "「$normalizedTier」$rawCountdownLine"
+            else -> rawCountdownLine
+        }
+
+        // 1. Emit in-app top floating popup banner immediately
+        emitInAppBanner(
+            WeChatBannerMessage(
+                id = memoId,
+                senderTitle = title,
+                category = category,
+                title = title,
+                body = countdownLine,
+                timeLabel = timeLabel
+            )
+        )
+
+        // 2. Post clean system Heads-Up notification on the appropriate channel
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+
+        val notificationId = memoId.hashCode()
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Quick Action 1: 标记完成 (Mark Complete without opening the app)
+        val markCompleteIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
+            action = MemoAlarmScheduler.ACTION_MARK_COMPLETE
+            putExtra("memo_id", memoId)
+            putExtra("memo_title", title)
+            putExtra("notification_id", notificationId)
+        }
+        val markCompletePendingIntent = PendingIntent.getBroadcast(
+            context,
+            notificationId * 31 + 101,
+            markCompleteIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Quick Action 2: 延后10分钟 (Snooze 10 minutes without opening the app)
+        val snoozeIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
+            action = MemoAlarmScheduler.ACTION_SNOOZE_10M
+            putExtra("memo_id", memoId)
+            putExtra("memo_title", title)
+            putExtra("memo_category", category)
+            putExtra("memo_content", content)
+            putExtra("deadline_millis", deadlineMillis)
+            putExtra("is_all_day", isAllDay)
+            putExtra("start_time_millis", startTimeMillis)
+            putExtra("reminder_mode", reminderMode)
+            putExtra("notification_id", notificationId)
+        }
+        val snoozePendingIntent = PendingIntent.getBroadcast(
+            context,
+            notificationId * 31 + 102,
+            snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val trimmedNote = content.trim().replace("\n", " ").take(80)
+        val expandedBody = if (trimmedNote.isNotEmpty() && !countdownLine.contains(trimmedNote)) {
+            "$countdownLine\n$trimmedNote"
+        } else {
+            countdownLine
+        }
+
+        val targetChannelId = if (isExplicitAlarm) CHANNEL_ALARM_ID else CHANNEL_WECHAT_POPUP_ID
+        val builder = NotificationCompat.Builder(context, targetChannelId)
+            .setSmallIcon(
+                if (isExplicitAlarm || isSystemAlarmStage) android.R.drawable.ic_lock_idle_alarm
+                else android.R.drawable.ic_popup_reminder
+            )
+            .setContentTitle(title)
+            .setContentText(countdownLine)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(expandedBody))
+            .setPriority(if (isExplicitAlarm) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setCategory(if (isExplicitAlarm) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setOnlyAlertOnce(false)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .addAction(
+                android.R.drawable.checkbox_on_background,
+                "✓ 标记完成",
+                markCompletePendingIntent
+            )
+            .addAction(
+                android.R.drawable.ic_lock_idle_alarm,
+                "⏰ 延后10分钟",
+                snoozePendingIntent
+            )
+
+        if (category.isNotBlank()) {
+            builder.setSubText(category)
+        }
+
+        // Only explicit ALARM-mode reminders request full-screen alert behavior on lockscreen
+        if (isExplicitAlarm) {
+            val sysNotificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val allowFullScreen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                sysNotificationManager?.canUseFullScreenIntent() == true
+            } else {
+                true
+            }
+            if (allowFullScreen) {
+                builder.setFullScreenIntent(pendingIntent, true)
+            }
+        }
+
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+        } catch (e: SecurityException) {
+            Log.w("DDLNotification", "Cannot post reminder notification", e)
+        }
+    }
+
+    fun showDailyDigestNotification(
+        context: Context,
+        digestTitle: String,
+        topMemo: MemoItem,
+        totalCount: Int
+    ) {
+        ensureChannels(context)
+        if (!hasNotificationPermission(context)) return
+
+        val countdownLine = MemoTimeEngine.formatOngoingInboxLine(topMemo)
+        val subtitle = if (totalCount > 1) {
+            "首项：$countdownLine · 共 $totalCount 项待完成"
+        } else {
+            countdownLine
+        }
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            DIGEST_NOTIFICATION_ID,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_WECHAT_POPUP_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(digestTitle)
+            .setContentText(subtitle)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(DIGEST_NOTIFICATION_ID, notification)
+        } catch (e: SecurityException) {
+            Log.w("DDLNotification", "Cannot post daily digest notification", e)
+        }
+    }
+
+    fun formatCountdownText(deadlineMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        val diff = deadlineMillis - nowMillis
+        if (diff <= 0L) {
+            val overdueMillis = -diff
+            val overdueDays = overdueMillis / (1000L * 60 * 60 * 24)
+            val overdueHours = (overdueMillis % (1000L * 60 * 60 * 24)) / (1000L * 60 * 60)
+            val overdueMinutes = (overdueMillis % (1000L * 60 * 60)) / (1000L * 60)
+            return when {
+                overdueDays > 0 -> "已超时 ${overdueDays} 天 ${overdueHours} 小时"
+                overdueHours > 0 -> if (overdueMinutes > 0) {
+                    "已超时 ${overdueHours} 小时 ${overdueMinutes} 分钟"
+                } else {
+                    "已超时 ${overdueHours} 小时"
+                }
+                else -> "已超时 ${overdueMinutes.coerceAtLeast(1)} 分钟"
+            }
+        }
+        val days = diff / (1000L * 60 * 60 * 24)
+        val hours = (diff % (1000L * 60 * 60 * 24)) / (1000L * 60 * 60)
+        val minutes = (diff % (1000L * 60 * 60)) / (1000L * 60)
+        return when {
+            days > 0 -> "剩 ${days} 天 ${hours} 小时"
+            hours > 0 -> "剩 ${hours} 小时 ${minutes} 分钟"
+            else -> "剩 ${minutes.coerceAtLeast(1)} 分钟"
+        }
+    }
+}
+
+data class ScheduledReminderStage(
+    val triggerMillis: Long,
+    val offsetMinutes: Int,
+    val tierLabel: String,
+    val useSystemAlarmClock: Boolean,
+    val isSmartGradient: Boolean
+)
+
+data class AlarmRescheduleSummary(
+    val scheduledMemoCount: Int,
+    val scheduledStageCount: Int,
+    val systemAlarmStageCount: Int,
+    val nextTriggerMillis: Long?
+)
+
+object MemoAlarmScheduler {
+    const val ACTION_MEMO_ALARM = "com.aistudio.campusddl.ACTION_MEMO_ALARM"
+    const val ACTION_DAILY_PULSE = "com.aistudio.campusddl.ACTION_DAILY_PULSE"
+    const val ACTION_MARK_COMPLETE = "com.aistudio.campusddl.ACTION_MARK_COMPLETE"
+    const val ACTION_SNOOZE_10M = "com.aistudio.campusddl.ACTION_SNOOZE_10M"
+    private const val DAILY_PULSE_REQUEST_CODE = 77001
+    private const val MAX_CONTINUOUS_STAGES = 16
+    const val SNOOZE_STAGE_INDEX = 99
+    private val STANDARD_CASCADE_MINUTES = listOf(1440, 60, 30, 15, 5, 0)
+
+    /**
+     * Computes the next upcoming daily auto-wake pulse timestamp:
+     * - 00:05: midnight rollover for recurring tasks, ongoing notification bar & widget refresh
+     * - 07:30: morning ongoing notification bar restoration & daily morning digest push
+     */
+    fun computeNextDailyPulseMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+        val minTrigger = nowMillis + 60_000L
+        val slotHoursMinutes = listOf(0 to 5, 7 to 30)
+        val candidates = mutableListOf<Long>()
+        for (dayOffset in 0..1) {
+            for ((hour, minute) in slotHoursMinutes) {
+                val cal = java.util.Calendar.getInstance().apply {
+                    timeInMillis = nowMillis
+                    add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
+                    set(java.util.Calendar.HOUR_OF_DAY, hour)
+                    set(java.util.Calendar.MINUTE, minute)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                if (cal.timeInMillis > minTrigger) {
+                    candidates.add(cal.timeInMillis)
+                }
+            }
+        }
+        return candidates.minOrNull() ?: (nowMillis + 6 * 3600_000L)
+    }
+
+    /**
+     * Ensures the next daily auto-wake pulse alarm (00:05 / 07:30) is registered with AlarmManager
+     * so ongoing notifications, recurring rollovers, and morning digests recover automatically
+     * without requiring the user to manually open the app each day.
+     */
+    fun scheduleNextDailyPulse(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val targetMillis = computeNextDailyPulseMillis()
+            val intent = Intent(appCtx, MemoAlarmReceiver::class.java).apply {
+                action = ACTION_DAILY_PULSE
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                appCtx,
+                DAILY_PULSE_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            setExactOrFallbackAlarm(alarmManager, targetMillis, pendingIntent)
+        } catch (e: Exception) {
+            Log.w("MemoAlarmScheduler", "Unable to schedule daily auto-wake pulse", e)
+        }
+    }
+
+    /**
+     * Computes the cascading notification lead-time offsets (in minutes before deadline;
+     * negative values represent post-deadline follow-up minutes after the deadline)
+     * when "持续通知" (NOTIFICATION_CONTINUOUS) is selected:
+     * - 1440m (1天前) -> [1440, 60, 30, 15, 5, 0]
+     * - 60m (1小时前) -> [60, 30, 15, 5, 0]
+     * - 30m (30分钟前) -> [30, 15, 5, 0]
+     * - 15m (15分钟前) -> [15, 5, 0]
+     * - 5m (5分钟前) -> [5, 1, 0]
+     * - 0m (准时提醒) -> [0, -5, -15] (准时、超时5分钟、超时15分钟追缴提醒)
+     */
+    fun getContinuousOffsetsMinutes(selectedOffsetMinutes: Int): List<Int> {
+        if (selectedOffsetMinutes < 0) return emptyList()
+        if (selectedOffsetMinutes == 0) return listOf(0, -5, -15)
+        if (selectedOffsetMinutes <= 5) {
+            return listOf(selectedOffsetMinutes, 1, 0).distinct().sortedDescending()
+        }
+        val stages = mutableListOf(selectedOffsetMinutes)
+        STANDARD_CASCADE_MINUTES.forEach { milestone ->
+            if (milestone < selectedOffsetMinutes && milestone !in stages) {
+                stages.add(milestone)
+            }
+        }
+        return stages.sortedDescending()
+    }
+
+    fun formatOffsetLabel(minutes: Int): String =
+        SmartDdlReminderConfig.formatOffsetLabel(minutes, withPrefix = false)
+
+    fun formatContinuousScheduleSummary(selectedOffsetMinutes: Int): String {
+        val offsets = getContinuousOffsetsMinutes(selectedOffsetMinutes)
+        if (offsets.isEmpty()) return "不提醒"
+        return offsets.joinToString("、") { formatOffsetLabel(it) }
+    }
+
+    private fun stageRequestCode(memoId: String, stageIndex: Int): Int {
+        return if (stageIndex == 0) {
+            memoId.hashCode()
+        } else {
+            memoId.hashCode() * 31 + stageIndex
+        }
+    }
+
+    fun rescheduleAllActiveReminders(context: Context, memos: List<MemoItem>) {
+        rescheduleAllActiveRemindersWithStats(context, memos)
+    }
+
+    fun rescheduleAllActiveRemindersWithStats(
+        context: Context,
+        memos: List<MemoItem>
+    ): AlarmRescheduleSummary {
+        val smartConfig = SmartDdlReminderConfig.load(context)
+        var scheduledMemos = 0
+        var totalStages = 0
+        var systemAlarmStages = 0
+        var earliestNext: Long? = null
+
+        memos.forEach { memo ->
+            if (memo.isCompleted || memo.reminderOffsetMinutes < 0) {
+                cancelReminder(context, memo.id)
+            } else {
+                val registered = scheduleReminderInternal(context, memo, smartConfig)
+                if (registered.isNotEmpty()) {
+                    scheduledMemos++
+                    totalStages += registered.size
+                    systemAlarmStages += registered.count { it.useSystemAlarmClock }
+                    val minTs = registered.first().triggerMillis
+                    if (earliestNext == null || minTs < earliestNext!!) {
+                        earliestNext = minTs
+                    }
+                }
+            }
+        }
+
+        return AlarmRescheduleSummary(
+            scheduledMemoCount = scheduledMemos,
+            scheduledStageCount = totalStages,
+            systemAlarmStageCount = systemAlarmStages,
+            nextTriggerMillis = earliestNext
+        )
+    }
+
+    /**
+     * Computes all chronological reminder stage timestamps for a memo.
+     * When reminderMode == "NOTIFICATION_CONTINUOUS":
+     * - If "准时提醒" (offset == 0) and memo has start & deadline (range >= 2min):
+     *   generates [start, 50%, 75%, deadline] (plus [deadline+5m, deadline+15m] for one-time memos)
+     * - Otherwise uses cascading offsets before anchor plus deadline follow-up.
+     */
+    fun computeContinuousTriggerTimes(memo: MemoItem): List<Long> {
+        val anchorMillis = MemoTimeEngine.computeReminderAnchorMillis(
+            isAllDay = memo.isAllDay,
+            startTimeMillis = memo.startTimeMillis,
+            deadlineMillis = memo.deadlineMillis
+        )
+        if (anchorMillis <= 0L || memo.reminderOffsetMinutes < 0) return emptyList()
+
+        if (memo.reminderMode != "NOTIFICATION_CONTINUOUS") {
+            val primary = MemoTimeEngine.computePrimaryReminderMillis(
+                isAllDay = memo.isAllDay,
+                startTimeMillis = memo.startTimeMillis,
+                deadlineMillis = memo.deadlineMillis,
+                reminderOffsetMinutes = memo.reminderOffsetMinutes
+            ).takeIf { it > 0L } ?: memo.reminderMillis
+            return if (primary > 0L) listOf(primary) else emptyList()
+        }
+
+        val isRecurring = MemoTimeEngine.isRecurring(memo)
+        val suppressOverdueFollowUp = isRecurring && !MemoTimeEngine.requireManualCheckForDaily
+
+        // Special case: 准时提醒 (reminderOffsetMinutes == 0) for timed task with start and deadline
+        if (memo.reminderOffsetMinutes == 0 &&
+            !memo.isAllDay &&
+            memo.startTimeMillis in 1 until memo.deadlineMillis
+        ) {
+            val startMs = memo.startTimeMillis
+            val endMs = memo.deadlineMillis
+            val totalSpan = endMs - startMs
+            val stages = mutableListOf<Long>()
+            stages.add(startMs)
+
+            if (totalSpan >= 2 * 60_000L) {
+                val t50 = startMs + (totalSpan * 0.50).toLong()
+                val t75 = startMs + (totalSpan * 0.75).toLong()
+                if (t50 - startMs >= 60_000L && t75 - t50 >= 60_000L && endMs - t75 >= 60_000L) {
+                    stages.add(t50)
+                    stages.add(t75)
+                } else if (t50 - startMs >= 60_000L && endMs - t50 >= 60_000L) {
+                    stages.add(t50)
+                }
+            }
+
+            stages.add(endMs)
+            if (!suppressOverdueFollowUp) {
+                stages.add(endMs + 5 * 60_000L)
+                stages.add(endMs + 15 * 60_000L)
+            }
+            return stages.distinct().sorted()
+        }
+
+        // Standard continuous cascade
+        val rawOffsets = getContinuousOffsetsMinutes(memo.reminderOffsetMinutes)
+        val offsets = if (suppressOverdueFollowUp) rawOffsets.filter { it >= 0 } else rawOffsets
+        val preStartOrAnchorStages = offsets.map { mins ->
+            anchorMillis - mins * 60_000L
+        }
+        val deadlineFollowUpStages = if (!memo.isAllDay &&
+            memo.deadlineMillis > anchorMillis + 10 * 60_000L
+        ) {
+            listOf(memo.deadlineMillis - 5 * 60_000L, memo.deadlineMillis)
+        } else {
+            emptyList()
+        }
+        return (preStartOrAnchorStages + deadlineFollowUpStages).distinct().sorted()
+    }
+
+    /**
+     * Merges a memo's own configured reminder stage(s) with the user's global
+     * multi-tier DDL reminder gradient (days/hours/minutes) and resolves whether
+     * each stage should be registered as an Android system AlarmClock.
+     */
+    fun computeEffectiveStages(
+        memo: MemoItem,
+        smartConfig: SmartDdlReminderConfig?
+    ): List<ScheduledReminderStage> {
+        if (memo.isCompleted || memo.reminderOffsetMinutes < 0) return emptyList()
+
+        val effectiveDeadline = MemoTimeEngine.effectiveDeadlineMillis(memo)
+            .takeIf { it > 0L }
+            ?: MemoTimeEngine.computeReminderAnchorMillis(
+                isAllDay = memo.isAllDay,
+                startTimeMillis = memo.startTimeMillis,
+                deadlineMillis = memo.deadlineMillis
+            )
+        if (effectiveDeadline <= 0L) return emptyList()
+
+        val rawStages = mutableListOf<ScheduledReminderStage>()
+
+        // 1. Memo's own primary / continuous reminder stages
+        val baseTimes = computeContinuousTriggerTimes(memo)
+        baseTimes.forEach { triggerMs ->
+            val approxOffsetMin = ((effectiveDeadline - triggerMs) / 60_000L).toInt()
+            val useAlarm = smartConfig?.shouldUseSystemAlarmClock(memo, approxOffsetMin)
+                ?: (memo.reminderMode == "ALARM")
+            val label = if (memo.reminderMode == "NOTIFICATION_CONTINUOUS") {
+                ""
+            } else {
+                SmartDdlReminderConfig.formatOffsetLabel(memo.reminderOffsetMinutes, withPrefix = true)
+            }
+            rawStages.add(
+                ScheduledReminderStage(
+                    triggerMillis = triggerMs,
+                    offsetMinutes = approxOffsetMin,
+                    tierLabel = label,
+                    useSystemAlarmClock = useAlarm,
+                    isSmartGradient = false
+                )
+            )
+        }
+
+        // 2. Global multi-tier DDL smart reminder gradient (days / hours / minutes)
+        //    For All-Day memos, anchor day-level tiers (>= 1 day) to 09:00 AM instead of 23:59:59
+        //    so All-Day tasks NEVER blast midnight alarms at 23:29 or 23:59!
+        if (smartConfig != null && smartConfig.appliesTo(memo)) {
+            val gradientAnchor = if (memo.isAllDay) {
+                MemoTimeEngine.computeReminderAnchorMillis(
+                    isAllDay = true,
+                    startTimeMillis = memo.startTimeMillis,
+                    deadlineMillis = memo.deadlineMillis
+                )
+            } else {
+                effectiveDeadline
+            }
+            smartConfig.normalized().tiersMinutes.forEach { tierMinutes ->
+                if (memo.isAllDay && tierMinutes < 1440) {
+                    return@forEach
+                }
+                val triggerMs = gradientAnchor - tierMinutes * 60_000L
+                if (triggerMs > 0L) {
+                    rawStages.add(
+                        ScheduledReminderStage(
+                            triggerMillis = triggerMs,
+                            offsetMinutes = tierMinutes,
+                            tierLabel = SmartDdlReminderConfig.formatOffsetLabel(tierMinutes, withPrefix = true),
+                            useSystemAlarmClock = smartConfig.shouldUseSystemAlarmClock(memo, tierMinutes),
+                            isSmartGradient = true
+                        )
+                    )
+                }
+            }
+        }
+
+        if (rawStages.isEmpty()) return emptyList()
+
+        // 3. Sort chronologically and deduplicate stages within 60 seconds,
+        //    preserving system-alarm priority and explicit gradient labels.
+        val sorted = rawStages.sortedBy { it.triggerMillis }
+        val merged = mutableListOf<ScheduledReminderStage>()
+        for (stage in sorted) {
+            val prev = merged.lastOrNull()
+            if (prev != null && kotlin.math.abs(stage.triggerMillis - prev.triggerMillis) < 60_000L) {
+                merged[merged.lastIndex] = prev.copy(
+                    useSystemAlarmClock = prev.useSystemAlarmClock || stage.useSystemAlarmClock,
+                    tierLabel = if (stage.isSmartGradient && stage.tierLabel.isNotBlank()) {
+                        stage.tierLabel
+                    } else {
+                        prev.tierLabel.ifBlank { stage.tierLabel }
+                    },
+                    isSmartGradient = prev.isSmartGradient || stage.isSmartGradient
+                )
+            } else {
+                merged.add(stage)
+            }
+        }
+        return merged
+    }
+
+    fun scheduleReminder(context: Context, rawMemo: MemoItem) {
+        val smartConfig = SmartDdlReminderConfig.load(context)
+        scheduleReminderInternal(context, rawMemo, smartConfig)
+    }
+
+    private fun scheduleReminderInternal(
+        context: Context,
+        rawMemo: MemoItem,
+        smartConfig: SmartDdlReminderConfig
+    ): List<ScheduledReminderStage> {
+        MemoTimeEngine.syncRequireManualCheckPreference(context)
+        val memo = MemoTimeEngine.normalizeMemoBounds(rawMemo)
+        cancelReminder(context, memo.id)
+        if (memo.isCompleted || memo.reminderOffsetMinutes < 0) return emptyList()
+
+        val now = System.currentTimeMillis()
+        DDLReminderGuardianWorker.markMemoScheduled(context, memo.id, now)
+        var targetMemo = memo
+        var futureStages = computeEffectiveStages(targetMemo, smartConfig).filter { it.triggerMillis > now }
+
+        // If all reminder stages for the current cycle of a recurring memo have already passed,
+        // automatically pre-schedule the next cycle's reminder stages so recurring alarms never break.
+        if (futureStages.isEmpty() && MemoTimeEngine.isRecurring(targetMemo)) {
+            targetMemo = MemoTimeEngine.advanceMemoToNextCycle(targetMemo, now)
+            futureStages = computeEffectiveStages(targetMemo, smartConfig).filter { it.triggerMillis > now }
+        }
+
+        if (futureStages.isEmpty()) return emptyList()
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val boundedStages = futureStages.take(MAX_CONTINUOUS_STAGES)
+        boundedStages.forEachIndexed { index, stage ->
+            val intent = Intent(context, MemoAlarmReceiver::class.java).apply {
+                action = ACTION_MEMO_ALARM
+                putExtra("memo_id", targetMemo.id)
+                putExtra("memo_title", targetMemo.title)
+                putExtra("memo_category", targetMemo.category)
+                putExtra("memo_content", targetMemo.plainContent.take(150))
+                putExtra("deadline_millis", targetMemo.deadlineMillis)
+                putExtra("is_all_day", targetMemo.isAllDay)
+                putExtra("start_time_millis", targetMemo.startTimeMillis)
+                putExtra("reminder_mode", targetMemo.reminderMode)
+                putExtra("reminder_stage_index", index)
+                putExtra("stage_target_millis", stage.triggerMillis)
+                putExtra("tier_label", stage.tierLabel)
+                putExtra("is_system_alarm_stage", stage.useSystemAlarmClock)
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                stageRequestCode(targetMemo.id, index),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            if (stage.useSystemAlarmClock) {
+                setSystemAlarmClockOrFallback(
+                    context = context,
+                    alarmManager = alarmManager,
+                    targetMillis = stage.triggerMillis,
+                    pendingIntent = pendingIntent,
+                    requestCode = stageRequestCode(targetMemo.id, index)
+                )
+            } else {
+                setExactOrFallbackAlarm(alarmManager, stage.triggerMillis, pendingIntent)
+            }
+        }
+        return boundedStages
+    }
+
+    fun scheduleSnoozeReminder(
+        context: Context,
+        memoId: String,
+        title: String,
+        category: String,
+        content: String,
+        deadlineMillis: Long,
+        isAllDay: Boolean = false,
+        startTimeMillis: Long = 0L,
+        reminderMode: String = "NOTIFICATION",
+        delayMinutes: Int = 10
+    ) {
+        val targetMillis = System.currentTimeMillis() + delayMinutes * 60_000L
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, MemoAlarmReceiver::class.java).apply {
+            action = ACTION_MEMO_ALARM
+            putExtra("memo_id", memoId)
+            putExtra("memo_title", title)
+            putExtra("memo_category", category)
+            putExtra("memo_content", content.take(150))
+            putExtra("deadline_millis", deadlineMillis)
+            putExtra("is_all_day", isAllDay)
+            putExtra("start_time_millis", startTimeMillis)
+            putExtra("reminder_mode", reminderMode)
+            putExtra("reminder_stage_index", SNOOZE_STAGE_INDEX)
+            putExtra("stage_target_millis", targetMillis)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            stageRequestCode(memoId, SNOOZE_STAGE_INDEX),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        setExactOrFallbackAlarm(alarmManager, targetMillis, pendingIntent)
+    }
+
+    /**
+     * Registers a system-level AlarmClock via AlarmManager.setAlarmClock().
+     * This surfaces the alarm in Android's system status bar / lockscreen, penetrates Doze mode,
+     * and wakes the device precisely at the scheduled DDL tier time.
+     */
+    private fun setSystemAlarmClockOrFallback(
+        context: Context,
+        alarmManager: AlarmManager,
+        targetMillis: Long,
+        pendingIntent: PendingIntent,
+        requestCode: Int
+    ) {
+        try {
+            val canScheduleExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager.canScheduleExactAlarms()
+            } else {
+                true
+            }
+            if (canScheduleExact) {
+                val showIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val showPendingIntent = PendingIntent.getActivity(
+                    context,
+                    requestCode,
+                    showIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val clockInfo = AlarmManager.AlarmClockInfo(targetMillis, showPendingIntent)
+                alarmManager.setAlarmClock(clockInfo, pendingIntent)
+            } else {
+                setExactOrFallbackAlarm(alarmManager, targetMillis, pendingIntent)
+            }
+        } catch (e: SecurityException) {
+            Log.w("MemoAlarmScheduler", "setAlarmClock denied, falling back to standard alarm", e)
+            setExactOrFallbackAlarm(alarmManager, targetMillis, pendingIntent)
+        }
+    }
+
+    private fun setExactOrFallbackAlarm(
+        alarmManager: AlarmManager,
+        targetMillis: Long,
+        pendingIntent: PendingIntent
+    ) {
+        try {
+            val canScheduleExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                alarmManager.canScheduleExactAlarms()
+            } else {
+                true
+            }
+            if (canScheduleExact) {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    targetMillis,
+                    pendingIntent
+                )
+            } else {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    targetMillis,
+                    pendingIntent
+                )
+            }
+        } catch (e: SecurityException) {
+            Log.w("MemoAlarmScheduler", "Fallback to non-exact alarm", e)
+            alarmManager.set(AlarmManager.RTC_WAKEUP, targetMillis, pendingIntent)
+        }
+    }
+
+    fun cancelReminder(context: Context, memoId: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val allStageIndices = (0 until MAX_CONTINUOUS_STAGES).toList() + SNOOZE_STAGE_INDEX
+        for (stageIndex in allStageIndices) {
+            val intent = Intent(context, MemoAlarmReceiver::class.java).apply {
+                action = ACTION_MEMO_ALARM
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                stageRequestCode(memoId, stageIndex),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarmManager.cancel(pendingIntent)
+        }
+    }
+
+    /**
+     * Reads Android's currently active next system AlarmClock trigger timestamp (if any).
+     */
+    fun getNextSystemAlarmMillis(context: Context): Long? {
+        return try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarmManager.nextAlarmClock?.triggerTime?.takeIf { it > 0L }
+        } catch (e: Exception) {
+            Log.w("MemoAlarmScheduler", "Unable to query nextAlarmClock", e)
+            null
+        }
+    }
+
+    /**
+     * Finds the nearest upcoming reminder stage across all active memos using the current smart gradient.
+     */
+    fun findNextUpcomingDdlStage(
+        context: Context,
+        memos: List<MemoItem>
+    ): Pair<MemoItem, ScheduledReminderStage>? {
+        val smartConfig = SmartDdlReminderConfig.load(context)
+        val now = System.currentTimeMillis()
+        return memos.asSequence()
+            .filter { !it.isCompleted && it.reminderOffsetMinutes >= 0 }
+            .mapNotNull { memo ->
+                val normalized = MemoTimeEngine.normalizeMemoBounds(memo)
+                val nextStage = computeEffectiveStages(normalized, smartConfig)
+                    .firstOrNull { it.triggerMillis > now }
+                if (nextStage != null) normalized to nextStage else null
+            }
+            .minByOrNull { it.second.triggerMillis }
+    }
+
+    /**
+     * One-tap sync of the nearest upcoming DDL reminder stage into the phone's native System Clock app.
+     */
+    fun syncNextUpcomingDdlToNativeClock(
+        context: Context,
+        memos: List<MemoItem>,
+        skipUi: Boolean = false
+    ): Pair<MemoItem, ScheduledReminderStage>? {
+        val nearest = findNextUpcomingDdlStage(context, memos) ?: return null
+        val (memo, stage) = nearest
+        val label = if (stage.tierLabel.isNotBlank()) {
+            "${memo.title} · ${stage.tierLabel}"
+        } else {
+            memo.title
+        }
+        val launched = openSystemClockAlarm(
+            context = context,
+            title = label,
+            triggerMillis = stage.triggerMillis,
+            skipUi = skipUi
+        )
+        return if (launched) nearest else null
+    }
+
+    /**
+     * Syncs an alarm to the phone's native system Clock app via AlarmClock.ACTION_SET_ALARM.
+     */
+    fun openSystemClockAlarm(
+        context: Context,
+        title: String,
+        triggerMillis: Long,
+        skipUi: Boolean = true
+    ): Boolean {
+        val now = System.currentTimeMillis()
+        val effectiveMs = if (triggerMillis > 0L) triggerMillis else now + 3600_000L
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = effectiveMs
+        }
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_MESSAGE, title)
+            putExtra(AlarmClock.EXTRA_HOUR, cal.get(java.util.Calendar.HOUR_OF_DAY))
+            putExtra(AlarmClock.EXTRA_MINUTES, cal.get(java.util.Calendar.MINUTE))
+            putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
+            val diffMillis = effectiveMs - now
+            if (diffMillis in (24 * 3600_000L)..(7 * 24 * 3600_000L)) {
+                putExtra(AlarmClock.EXTRA_DAYS, arrayListOf(cal.get(java.util.Calendar.DAY_OF_WEEK)))
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (e: Exception) {
+            Log.w("MemoAlarmScheduler", "Unable to launch system clock alarm", e)
+            false
+        }
+    }
+
+    fun formatDateTime(millis: Long): String {
+        if (millis <= 0L) return "未设置"
+        val sdf = SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA)
+        return sdf.format(Date(millis))
+    }
+}
+
+class MemoAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+
+        // Avoid touching Credential-Encrypted Room/SharedPreferences before device unlock
+        val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+        if (userManager != null && !userManager.isUserUnlocked) {
+            Log.i("MemoAlarmReceiver", "User storage still locked; deferring $action until USER_UNLOCKED")
+            return
+        }
+
+        MemoTimeEngine.syncRequireManualCheckPreference(context)
+        when (action) {
+            MemoAlarmScheduler.ACTION_MEMO_ALARM -> {
+                val memoId = intent.getStringExtra("memo_id") ?: "default_id"
+                val fallbackTitle = intent.getStringExtra("memo_title") ?: "备忘提醒"
+                val fallbackCategory = intent.getStringExtra("memo_category") ?: ""
+                val fallbackContent = intent.getStringExtra("memo_content") ?: ""
+                val intentDeadlineMillis = intent.getLongExtra("deadline_millis", 0L)
+                val fallbackIsAllDay = intent.getBooleanExtra("is_all_day", false)
+                val fallbackStartMillis = intent.getLongExtra("start_time_millis", 0L)
+                val fallbackMode = intent.getStringExtra("reminder_mode") ?: "NOTIFICATION"
+                val stageIndex = intent.getIntExtra("reminder_stage_index", 0)
+                val isSnooze = stageIndex == MemoAlarmScheduler.SNOOZE_STAGE_INDEX
+                val stageTargetMillis = intent.getLongExtra("stage_target_millis", System.currentTimeMillis())
+                val tierLabel = intent.getStringExtra("tier_label").orEmpty()
+                val isSystemAlarmStage = intent.getBooleanExtra("is_system_alarm_stage", false)
+
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val now = System.currentTimeMillis()
+                        val snapshot = LocalMemoStore.readMemosSnapshotDirect(context)
+                        val liveMemo = snapshot.firstOrNull { it.id == memoId }
+
+                        // Verify against live Room state so completed/deleted/silenced/rescheduled memos never fire ghost popups
+                        val shouldFire = when {
+                            liveMemo == null -> false
+                            liveMemo.isCompleted -> false
+                            !isSnooze && liveMemo.reminderOffsetMinutes < 0 -> false
+                            !isSnooze && stageTargetMillis > 0L &&
+                                DDLReminderGuardianWorker.wasStageAlreadyNotified(context, memoId, stageTargetMillis) -> false
+                            !isSnooze && !MemoTimeEngine.isRecurring(liveMemo) && intentDeadlineMillis > 0L &&
+                                kotlin.math.abs(MemoTimeEngine.effectiveDeadlineMillis(liveMemo) - intentDeadlineMillis) > 5 * 60_000L -> false
+                            else -> true
+                        }
+
+                        if (shouldFire && liveMemo != null) {
+                            if (!isSnooze) {
+                                DDLReminderGuardianWorker.markStageNotified(context, memoId, stageTargetMillis)
+                            }
+                            DDLNotificationHelper.showAlarmTriggeredNotification(
+                                context = context,
+                                memoId = liveMemo.id,
+                                title = liveMemo.title.ifBlank { fallbackTitle },
+                                category = liveMemo.category.ifBlank { fallbackCategory },
+                                content = liveMemo.plainContent.ifBlank { fallbackContent },
+                                deadlineMillis = if (MemoTimeEngine.isRecurring(liveMemo) && intentDeadlineMillis > 0L) {
+                                    intentDeadlineMillis
+                                } else {
+                                    liveMemo.deadlineMillis
+                                },
+                                isAllDay = liveMemo.isAllDay,
+                                startTimeMillis = if (MemoTimeEngine.isRecurring(liveMemo) && fallbackStartMillis > 0L) {
+                                    fallbackStartMillis
+                                } else {
+                                    liveMemo.startTimeMillis
+                                },
+                                stageTargetMillis = stageTargetMillis,
+                                isSnooze = isSnooze,
+                                tierLabel = tierLabel,
+                                isSystemAlarmStage = isSystemAlarmStage,
+                                reminderMode = liveMemo.reminderMode.ifBlank { fallbackMode }
+                            )
+                        } else if (liveMemo == null || liveMemo.isCompleted) {
+                            MemoAlarmScheduler.cancelReminder(context, memoId)
+                        }
+
+                        val finalMemos = snapshot.map { item ->
+                            val rolled = MemoTimeEngine.rollRecurringMemoIfNeeded(item, now)
+                            if (rolled != null) {
+                                LocalMemoStore.updateMemoDirect(context, rolled)
+                                if (rolled.reminderOffsetMinutes >= 0) {
+                                    MemoAlarmScheduler.scheduleReminder(context, rolled)
+                                }
+                                rolled
+                            } else {
+                                if (item.id == memoId && !item.isCompleted && MemoTimeEngine.isRecurring(item)) {
+                                    // Ensure next cycle's alarm is pre-scheduled once today's reminder fires
+                                    MemoAlarmScheduler.scheduleReminder(context, item)
+                                }
+                                item
+                            }
+                        }
+                        DDLNotificationHelper.updateOngoingDDLNotification(context, finalMemos)
+                        DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, finalMemos)
+                        MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                    } catch (e: Exception) {
+                        Log.w("MemoAlarmReceiver", "Failed to process alarm broadcast", e)
+                        DDLAppWidgetProvider.requestWidgetUpdate(context)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            MemoAlarmScheduler.ACTION_MARK_COMPLETE -> {
+                val memoId = intent.getStringExtra("memo_id") ?: return
+                val title = intent.getStringExtra("memo_title") ?: "备忘事项"
+                val notificationId = intent.getIntExtra("notification_id", memoId.hashCode())
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        MemoAlarmScheduler.cancelReminder(context, memoId)
+                        DDLNotificationHelper.cancelNotification(context, notificationId)
+                        val currentMemos = LocalMemoStore.readMemosSnapshotDirect(context)
+                        val targetMemo = currentMemos.firstOrNull { it.id == memoId }
+                        val now = System.currentTimeMillis()
+
+                        if (targetMemo != null && !targetMemo.isCompleted && MemoTimeEngine.isRecurring(targetMemo)) {
+                            val rolledMemo = MemoTimeEngine.advanceMemoToNextCycle(targetMemo, now)
+                            LocalMemoStore.updateMemoDirect(context, rolledMemo)
+                            if (rolledMemo.reminderOffsetMinutes >= 0) {
+                                MemoAlarmScheduler.scheduleReminder(context, rolledMemo)
+                            }
+                            val updatedMemos = LocalMemoStore.readMemosSnapshotDirect(context)
+                            DDLNotificationHelper.updateOngoingDDLNotification(context, updatedMemos)
+                            DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, updatedMemos)
+                            DDLNotificationHelper.emitInAppBanner(
+                                WeChatBannerMessage(
+                                    id = memoId,
+                                    senderTitle = title,
+                                    category = targetMemo.category,
+                                    title = "已完成本期：$title",
+                                    body = "已自动顺延至下周期（${MemoAlarmScheduler.formatDateTime(rolledMemo.deadlineMillis)}）"
+                                )
+                            )
+                        } else {
+                            LocalMemoStore.toggleMemoCompletionDirect(context, memoId, true)
+                            val updatedMemos = LocalMemoStore.readMemosSnapshotDirect(context)
+                            DDLNotificationHelper.updateOngoingDDLNotification(context, updatedMemos)
+                            DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, updatedMemos)
+                            DDLNotificationHelper.emitInAppBanner(
+                                WeChatBannerMessage(
+                                    id = memoId,
+                                    senderTitle = title,
+                                    category = targetMemo?.category.orEmpty(),
+                                    title = "已完成：$title",
+                                    body = "已从待办提醒队列移除"
+                                )
+                            )
+                        }
+                    } catch (e: Exception) {
+                        Log.w("MemoAlarmReceiver", "Failed to mark complete from notification action", e)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            MemoAlarmScheduler.ACTION_SNOOZE_10M -> {
+                val memoId = intent.getStringExtra("memo_id") ?: return
+                val title = intent.getStringExtra("memo_title") ?: "备忘提醒"
+                val category = intent.getStringExtra("memo_category") ?: ""
+                val content = intent.getStringExtra("memo_content") ?: ""
+                val deadlineMillis = intent.getLongExtra("deadline_millis", 0L)
+                val isAllDay = intent.getBooleanExtra("is_all_day", false)
+                val startTimeMillis = intent.getLongExtra("start_time_millis", 0L)
+                val reminderMode = intent.getStringExtra("reminder_mode") ?: "NOTIFICATION"
+                val notificationId = intent.getIntExtra("notification_id", memoId.hashCode())
+
+                DDLNotificationHelper.cancelNotification(context, notificationId)
+                MemoAlarmScheduler.scheduleSnoozeReminder(
+                    context = context,
+                    memoId = memoId,
+                    title = title,
+                    category = category,
+                    content = content,
+                    deadlineMillis = deadlineMillis,
+                    isAllDay = isAllDay,
+                    startTimeMillis = startTimeMillis,
+                    reminderMode = reminderMode,
+                    delayMinutes = 10
+                )
+                DDLNotificationHelper.emitInAppBanner(
+                    WeChatBannerMessage(
+                        id = memoId,
+                        senderTitle = title,
+                        category = category,
+                        title = title,
+                        body = "已延后 10 分钟再次提醒"
+                    )
+                )
+            }
+
+            MemoAlarmScheduler.ACTION_DAILY_PULSE,
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_USER_UNLOCKED,
+            Intent.ACTION_DATE_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val now = System.currentTimeMillis()
+                        val rawMemos = LocalMemoStore.readMemosSnapshotDirect(context)
+                        val allMemos = rawMemos.map { memo ->
+                            val rolled = MemoTimeEngine.rollRecurringMemoIfNeeded(memo, now)
+                            if (rolled != null) {
+                                LocalMemoStore.updateMemoDirect(context, rolled)
+                                rolled
+                            } else {
+                                memo
+                            }
+                        }
+                        val activeMemos = allMemos.filter { !it.isCompleted }
+                        MemoAlarmScheduler.rescheduleAllActiveReminders(context, activeMemos)
+                        MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                        DDLNotificationHelper.updateOngoingDDLNotification(context, allMemos)
+                        DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, allMemos)
+                        DDLReminderGuardianWorker.checkAndSendMorningDigestIfNeeded(context, activeMemos, now)
+                        DDLReminderGuardianWorker.ensurePeriodicGuardianScheduled(context)
+                    } catch (e: Exception) {
+                        Log.w("MemoAlarmReceiver", "Failed to recover reminders/ongoing on $action", e)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+        }
+    }
+}

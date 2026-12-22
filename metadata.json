@@ -1,0 +1,8 @@
+{
+  "name": "Remix 学途备忘录",
+  "description": "大学生专属简洁备忘录与DDL助手，支持日历视图、富文本图文编辑、系统闹钟与常驻通知栏、云端多端离线同步及AI深度思考学业拆解。",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

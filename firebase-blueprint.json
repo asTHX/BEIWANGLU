@@ -1,0 +1,124 @@
+{
+  "entities": {
+    "Memo": {
+      "title": "Memo",
+      "description": "A college student memo or DDL task item supporting rich text formatting spans, attached images, category tags, deadlines, and alarm reminders.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the authenticated owner (must match request.auth.uid)."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the memo or DDL task (1 to 200 chars)."
+        },
+        "plainContent": {
+          "type": "string",
+          "description": "Plain text body of the memo (0 to 10000 chars)."
+        },
+        "styleSpansJson": {
+          "type": "string",
+          "description": "Serialized JSON array of rich text formatting spans (Bold, Italic, Underline)."
+        },
+        "imageUrisJson": {
+          "type": "string",
+          "description": "Serialized JSON array of attached image URIs and compact previews."
+        },
+        "category": {
+          "type": "string",
+          "description": "Category tag name (e.g. 课程作业, 考试复习, 社团活动, 科研实验, 日常)."
+        },
+        "deadlineMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds for the DDL deadline (0 if no deadline set)."
+        },
+        "reminderMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds for the system alarm/notification reminder (0 if none)."
+        },
+        "isCompleted": {
+          "type": "boolean",
+          "description": "Whether the task is checked off as completed."
+        },
+        "isPinnedToNotification": {
+          "type": "boolean",
+          "description": "Whether the task is pinned to the ongoing Android notification bar."
+        },
+        "priority": {
+          "type": "integer",
+          "description": "Priority level from 0 (normal) to 3 (critical)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation (clients must submit FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update (clients must submit FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "plainContent",
+        "styleSpansJson",
+        "imageUrisJson",
+        "category",
+        "deadlineMillis",
+        "reminderMillis",
+        "isCompleted",
+        "isPinnedToNotification",
+        "priority",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CategoryTag": {
+      "title": "CategoryTag",
+      "description": "A user-defined custom category tag for organizing memos.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the authenticated owner."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the category tag (1 to 30 chars)."
+        },
+        "colorHex": {
+          "type": "string",
+          "description": "Hex color string for the tag badge (4 to 12 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the tag was created (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "colorHex",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/memos/{memoId}": {
+      "schema": {
+        "$ref": "#/entities/Memo"
+      },
+      "description": "Per-user collection of memos and DDL tasks synced across devices."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": {
+        "$ref": "#/entities/CategoryTag"
+      },
+      "description": "Per-user collection of custom category tags."
+    }
+  }
+}

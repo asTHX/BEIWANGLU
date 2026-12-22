@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Validation Blueprint for Memo
+    function isValidMemo(data, userId) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             data.plainContent is string && data.plainContent.size() <= 10000 &&
+             data.styleSpansJson is string && data.styleSpansJson.size() <= 20000 &&
+             data.imageUrisJson is string && data.imageUrisJson.size() <= 50000 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+             data.deadlineMillis is int && data.deadlineMillis >= 0 &&
+             data.reminderMillis is int && data.reminderMillis >= 0 &&
+             data.isCompleted is bool &&
+             data.isPinnedToNotification is bool &&
+             data.priority is int && data.priority >= 0 && data.priority <= 3 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Validation Blueprint for CategoryTag
+    function isValidCategoryTag(data, userId) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId == request.auth.uid && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 30 &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 12 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // Per-User Memos Collection
+    match /users/{userId}/memos/{memoId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(memoId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       isValidId(memoId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'plainContent', 'styleSpansJson', 'imageUrisJson',
+                         'category', 'deadlineMillis', 'reminderMillis', 'isCompleted',
+                         'isPinnedToNotification', 'priority', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'plainContent', 'styleSpansJson', 'imageUrisJson',
+                         'category', 'deadlineMillis', 'reminderMillis', 'isCompleted',
+                         'isPinnedToNotification', 'priority', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidMemo(incoming(), userId);
+
+      allow update: if (
+        isSignedIn() && isValidMemo(incoming(), userId) &&
+        request.auth.uid == userId &&
+        isValidId(userId) &&
+        isValidId(memoId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keys().hasOnly([
+          'userId', 'title', 'plainContent', 'styleSpansJson', 'imageUrisJson',
+          'category', 'deadlineMillis', 'reminderMillis', 'isCompleted',
+          'isPinnedToNotification', 'priority', 'createdAt', 'updatedAt'
+        ]) && (
+          // Action 1: Quick status toggle (completion / pin)
+          incoming().diff(existing()).affectedKeys().hasOnly(['isCompleted', 'isPinnedToNotification', 'updatedAt']) ||
+          // Action 2: Full memo content & schedule edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'plainContent', 'styleSpansJson', 'imageUrisJson',
+            'category', 'deadlineMillis', 'reminderMillis', 'isCompleted',
+            'isPinnedToNotification', 'priority', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(memoId);
+    }
+
+    // Per-User Custom Categories Collection
+    match /users/{userId}/categories/{categoryId} {
+      allow get: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(categoryId);
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(userId) &&
+                       isValidId(categoryId) &&
+                       incoming().keys().hasAll(['userId', 'name', 'colorHex', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'colorHex', 'createdAt']) &&
+                       isValidCategoryTag(incoming(), userId);
+
+      allow update: if (
+        isSignedIn() && isValidCategoryTag(incoming(), userId) &&
+        request.auth.uid == userId &&
+        isValidId(userId) &&
+        isValidId(categoryId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().keys().hasOnly(['userId', 'name', 'colorHex', 'createdAt']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'colorHex'])
+      );
+
+      allow delete: if isSignedIn() && request.auth.uid == userId && isValidId(userId) && isValidId(categoryId);
+    }
+  }
+}

@@ -1,0 +1,208 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "打包类型（auto：有签名密钥打 Release，否则自动打可直接安装的 Debug 包）"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - debug
+          - release
+      release_tag:
+        description: "可选：自定义发布版本号（如 v2.5.0；留空则更新 latest 永久直链）"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: 编译学途备忘录 APK 并生成下载链接
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 配置 JDK 21（适配 Gradle 9.3.1 与 AGP 9.1.1）
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: 配置 Android SDK 与自动接收协议
+        uses: android-actions/setup-android@v3
+
+      - name: 接受 Android SDK 许可（确保自动下载 API 36.1 平台包）
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: 配置 Gradle 缓存加速
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup-enabled: true
+
+      - name: 准备签名证书（自动还原 debug.keystore / 可选 Release 签名）
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+
+          # 1. 还原项目自带的 debug.keystore（供 debugConfig 签名使用）
+          if [ ! -f debug.keystore ]; then
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+              echo "已从 debug.keystore.base64 还原 debug.keystore"
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              echo "已生成临时 debug.keystore"
+            fi
+          fi
+
+          # 2. 判断本次构建类型（Release 需仓库配置 KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD）
+          REQUESTED="${{ github.event.inputs.build_type || 'auto' }}"
+          HAS_RELEASE_SECRETS="false"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "${GITHUB_WORKSPACE}/my-upload-key.jks"
+            HAS_RELEASE_SECRETS="true"
+          fi
+
+          if [ "$REQUESTED" = "release" ]; then
+            if [ "$HAS_RELEASE_SECRETS" != "true" ]; then
+              echo "::error::选择了 release 打包，但未在仓库 Secrets 中配置 KEYSTORE_BASE64、STORE_PASSWORD 与 KEY_PASSWORD。"
+              exit 1
+            fi
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          elif [ "$REQUESTED" = "auto" ] && [ "$HAS_RELEASE_SECRETS" = "true" ]; then
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 编译 APK 安装包
+        id: build
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          MODE="${{ steps.signing.outputs.mode }}"
+          if [ "$MODE" = "release" ]; then
+            echo "正在构建 Release 正式签名包..."
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace
+            APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          else
+            echo "正在构建可直接安装的 Debug 签名包..."
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          fi
+
+          if [ -z "$APK_SRC" ] || [ ! -f "$APK_SRC" ]; then
+            echo "::error::未找到编译生成的 APK 文件"
+            exit 1
+          fi
+
+          # 决定 Release 标签名
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
+          else
+            RELEASE_TAG="latest"
+          fi
+
+          mkdir -p dist
+          VERSIONED_NAME="XueTuMemo-${RELEASE_TAG}-b${GITHUB_RUN_NUMBER}-${MODE}.apk"
+          LATEST_NAME="XueTuMemo-latest.apk"
+
+          cp "$APK_SRC" "dist/${VERSIONED_NAME}"
+          cp "$APK_SRC" "dist/${LATEST_NAME}"
+
+          APK_SIZE=$(du -h "dist/${VERSIONED_NAME}" | awk '{print $1}')
+          APK_SHA256=$(sha256sum "dist/${VERSIONED_NAME}" | awk '{print $1}')
+
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "versioned_name=${VERSIONED_NAME}" >> "$GITHUB_OUTPUT"
+          echo "latest_name=${LATEST_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_size=${APK_SIZE}" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: 上传至 Actions Artifacts（保留 30 天备份）
+        uses: actions/upload-artifact@v4
+        with:
+          name: XueTuMemo-APK-${{ steps.build.outputs.release_tag }}-b${{ github.run_number }}
+          path: dist/${{ steps.build.outputs.versioned_name }}
+          retention-days: 30
+
+      - name: 发布至 GitHub Releases（生成免登录可分享直链）
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.build.outputs.release_tag }}
+          name: "学途备忘录 ${{ steps.build.outputs.release_tag }} (Build #${{ github.run_number }})"
+          prerelease: false
+          make_latest: "true"
+          body: |
+            ### 学途备忘录 Android 安装包（自动构建）
+
+            - **构建类型**：`${{ steps.build.outputs.mode }}`
+            - **包体大小**：`${{ steps.build.outputs.apk_size }}`
+            - **提交记录**：`${{ github.sha }}`
+            - **SHA-256**：`${{ steps.build.outputs.apk_sha256 }}`
+
+            #### 手机直接下载安装（无需登录 GitHub）
+            - **最新直链**：https://github.com/${{ github.repository }}/releases/download/${{ steps.build.outputs.release_tag }}/${{ steps.build.outputs.latest_name }}
+            - **归档版本**：https://github.com/${{ github.repository }}/releases/download/${{ steps.build.outputs.release_tag }}/${{ steps.build.outputs.versioned_name }}
+          files: |
+            dist/${{ steps.build.outputs.latest_name }}
+            dist/${{ steps.build.outputs.versioned_name }}
+
+      - name: 在任务总结页输出可分享下载链接
+        run: |
+          TAG="${{ steps.build.outputs.release_tag }}"
+          LATEST_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${{ steps.build.outputs.latest_name }}"
+          VERSIONED_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${{ steps.build.outputs.versioned_name }}"
+          RELEASE_PAGE="https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+
+          {
+            echo "## 🎉 学途备忘录 APK 构建成功"
+            echo ""
+            echo "| 项目 | 详情 |"
+            echo "| --- | --- |"
+            echo "| 构建模式 | \`${{ steps.build.outputs.mode }}\` |"
+            echo "| 发布标签 | \`${TAG}\` |"
+            echo "| 安装包大小 | \`${{ steps.build.outputs.apk_size }}\` |"
+            echo "| SHA-256 | \`${{ steps.build.outputs.apk_sha256 }}\` |"
+            echo ""
+            echo "### 📲 可直接分享的 APK 下载链接（仓库设为 Public 时无需登录即可下载）"
+            echo "- **直链下载（推荐分享）**：${LATEST_URL}"
+            echo "- **本次构建归档包**：${VERSIONED_URL}"
+            echo "- **GitHub Release 页面**：${RELEASE_PAGE}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">学途备忘录</string>
+    <string name="widget_description">在桌面实时查看最近紧急 DDL 倒计时与待办备忘事项</string>
+    <string name="widget_title">学途 DDL 倒计时</string>
+    <string name="widget_empty">暂无待办 DDL，点击打开学途备忘录新建</string>
+    <string name="notification_channel_ongoing_name">常驻 DDL 备忘看板</string>
+    <string name="notification_channel_ongoing_desc">在通知栏常驻展示近期紧急截止事项与备忘提醒</string>
+    <string name="notification_channel_alarm_name">系统定时闹钟与强提醒</string>
+    <string name="notification_channel_alarm_desc">到达设定提醒时间时触发响铃与高优先级弹窗提醒</string>
+    <string name="notification_channel_pomodoro_ongoing_name">番茄专注实时进度</string>
+    <string name="notification_channel_pomodoro_ongoing_desc">在通知栏实时展示专注或休息倒计时进度及暂停/结束快捷操作</string>
+    <string name="notification_channel_pomodoro_complete_name">番茄专注完成提醒</string>
+    <string name="notification_channel_pomodoro_complete_desc">专注或休息阶段结束时触发系统提示音与震动提醒</string>
+</resources>

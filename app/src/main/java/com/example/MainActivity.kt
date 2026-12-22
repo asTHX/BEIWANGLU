@@ -1,0 +1,1142 @@
+package com.example
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailDefaults
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.local.LocalMemoStore
+import com.example.data.model.MemoItem
+import com.example.data.repository.MemoRepository
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.system.DDLNotificationHelper
+import com.example.system.PomodoroForegroundService
+import com.example.system.WeChatBannerMessage
+import com.example.system.configureAppCheck
+import com.example.ui.assistant.KeepAliveAndAiScreen
+import com.example.ui.calendar.CalendarScreen
+import com.example.ui.editor.RichTextMemoEditorSheet
+import com.example.ui.home.HomeScreen
+import com.example.ui.pomodoro.BoundMemoFocusCompletionBar
+import com.example.ui.pomodoro.FocusAnalyticsScreen
+import com.example.ui.pomodoro.FocusSessionSummaryDialog
+import com.example.ui.pomodoro.ImmersiveFocusClockOverlay
+import com.example.ui.pomodoro.PomodoroScreen
+import com.example.ui.pomodoro.PomodoroViewModel
+import com.example.ui.pomodoro.StrictModeDistractionDialog
+import com.example.ui.settings.AppPreferencesState
+import com.example.ui.settings.SettingsMenuSheet
+import com.example.ui.settings.ThemePreferenceMode
+import com.example.ui.components.AtelierDialog
+import com.example.ui.components.Md3ErrorState
+import com.example.ui.components.Md3LoadingState
+import com.example.ui.shell.AtelierEditorialHeader
+import com.example.ui.shell.AtelierFloatingDockBar
+import com.example.ui.shell.AtelierNavigationRail
+import com.example.ui.theme.CampusDepth
+import com.example.ui.theme.CampusPalette
+import com.example.ui.theme.ChronoTypography
+import com.example.ui.theme.EmphasizedTypography
+import com.example.ui.theme.LocalWidthClass
+import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.PalettePickerBottomSheet
+import com.example.ui.theme.WidthClass
+import com.example.ui.viewmodel.MemoViewModel
+import com.example.ui.viewmodel.UiState
+import com.example.ui.auth.onGoogleSignInClicked
+import com.example.ui.auth.signOutUser
+import com.example.ui.theme.CampusShapeTokens
+import com.example.widget.DDLAppWidgetProvider
+import androidx.credentials.CredentialManager
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+enum class MainNavTab(val label: String) {
+    HOME("备忘清单"),
+    CALENDAR("日历视图"),
+    POMODORO("番茄专注"),
+    ASSISTANT("工具栏")
+}
+
+class MainActivity : ComponentActivity() {
+    private val openPomodoroTabTrigger = mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, false)) {
+            openPomodoroTabTrigger.intValue += 1
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase calls
+        configureAppCheck(this, intent)
+
+        enableEdgeToEdge()
+        DDLNotificationHelper.ensureChannels(this)
+        PomodoroForegroundService.ensureChannels(this)
+        com.example.system.DDLReminderGuardianWorker.ensurePeriodicGuardianScheduled(this)
+        com.example.system.MemoAlarmScheduler.scheduleNextDailyPulse(this)
+
+        val themePrefs = getSharedPreferences("campus_ddl_theme_prefs", Context.MODE_PRIVATE)
+        val initialPrefs = AppPreferencesState.load(themePrefs)
+        com.example.system.MemoTimeEngine.requireManualCheckForDaily = initialPrefs.requireManualCheckForDaily
+        val openWidgetQuickAdd = intent?.getBooleanExtra(DDLAppWidgetProvider.EXTRA_WIDGET_QUICK_ADD, false) == true
+        if (intent?.getBooleanExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, false) == true) {
+            openPomodoroTabTrigger.intValue += 1
+        }
+
+        setContent {
+            val systemDark = isSystemInDarkTheme()
+            var appPrefs by remember { mutableStateOf(initialPrefs) }
+            val isDarkMode = when (appPrefs.themeMode) {
+                ThemePreferenceMode.SYSTEM -> systemDark
+                ThemePreferenceMode.LIGHT -> false
+                ThemePreferenceMode.DARK -> true
+            }
+            val currentPalette = CampusPalette.fromId(appPrefs.selectedPaletteId)
+
+            MyApplicationTheme(
+                darkTheme = isDarkMode,
+                palette = currentPalette,
+                dynamicColor = appPrefs.useDynamicColor
+            ) {
+                AppRoot(
+                    isDarkMode = isDarkMode,
+                    currentPalette = currentPalette,
+                    appPreferences = appPrefs,
+                    openWidgetQuickAddInitially = openWidgetQuickAdd,
+                    openPomodoroTabTrigger = openPomodoroTabTrigger.intValue,
+                    onUpdateAppPreferences = { updated ->
+                        appPrefs = updated
+                        AppPreferencesState.save(themePrefs, updated)
+                    },
+                    onToggleDarkMode = {
+                        val nextMode = if (isDarkMode) ThemePreferenceMode.LIGHT else ThemePreferenceMode.DARK
+                        val updated = appPrefs.copy(themeMode = nextMode)
+                        appPrefs = updated
+                        AppPreferencesState.save(themePrefs, updated)
+                    },
+                    onSelectPalette = { newPalette ->
+                        val updated = appPrefs.copy(
+                            selectedPaletteId = newPalette.id,
+                            useDynamicColor = false
+                        )
+                        appPrefs = updated
+                        AppPreferencesState.save(themePrefs, updated)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AppRoot(
+    isDarkMode: Boolean,
+    currentPalette: CampusPalette = CampusPalette.WARM_PAPER,
+    appPreferences: AppPreferencesState = AppPreferencesState(),
+    openWidgetQuickAddInitially: Boolean = false,
+    openPomodoroTabTrigger: Int = 0,
+    onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
+    onToggleDarkMode: () -> Unit,
+    onSelectPalette: (CampusPalette) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    // Registration-free local-first default; seamlessly upgrades to Firebase UID if signed in via Settings
+    var cloudUserUid by remember {
+        mutableStateOf(
+            runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        )
+    }
+    var cloudUserEmail by remember {
+        mutableStateOf(
+            runCatching {
+                Firebase.auth.currentUser?.email ?: Firebase.auth.currentUser?.displayName
+            }.getOrNull()
+        )
+    }
+    var isCloudSyncBusy by remember { mutableStateOf(false) }
+
+    val activeUserId = cloudUserUid ?: LocalMemoStore.LOCAL_USER_ID
+
+    AuthenticatedCampusDDLApp(
+        currentUserId = activeUserId,
+        cloudUserEmail = cloudUserEmail,
+        isCloudSyncBusy = isCloudSyncBusy,
+        onSignInCloudAccount = { notify ->
+            if (!isCloudSyncBusy) {
+                isCloudSyncBusy = true
+                onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                        isCloudSyncBusy = false
+                        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+                        cloudUserUid = user?.uid
+                        cloudUserEmail = user?.email ?: user?.displayName ?: "Google 账号"
+                        notify("已登录 ${cloudUserEmail ?: "Google 账号"}，云端同步已开启")
+                    },
+                    onAuthError = { err ->
+                        isCloudSyncBusy = false
+                        notify(err)
+                    },
+                    scope = scope,
+                    onAuthCancelled = {
+                        isCloudSyncBusy = false
+                    }
+                )
+            }
+        },
+        onSignOutCloudAccount = { notify ->
+            if (!isCloudSyncBusy) {
+                isCloudSyncBusy = true
+                signOutUser(
+                    credentialManager = credentialManager,
+                    onSignOutComplete = {
+                        isCloudSyncBusy = false
+                        cloudUserUid = null
+                        cloudUserEmail = null
+                        notify("已退出云端账号，已切回本地离线模式")
+                    },
+                    scope = scope
+                )
+            }
+        },
+        isDarkMode = isDarkMode,
+        currentPalette = currentPalette,
+        appPreferences = appPreferences,
+        openWidgetQuickAddInitially = openWidgetQuickAddInitially,
+        openPomodoroTabTrigger = openPomodoroTabTrigger,
+        onUpdateAppPreferences = onUpdateAppPreferences,
+        onToggleDarkMode = onToggleDarkMode,
+        onSelectPalette = onSelectPalette
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AuthenticatedCampusDDLApp(
+    currentUserId: String,
+    cloudUserEmail: String? = null,
+    isCloudSyncBusy: Boolean = false,
+    onSignInCloudAccount: ((notify: (String) -> Unit) -> Unit)? = null,
+    onSignOutCloudAccount: ((notify: (String) -> Unit) -> Unit)? = null,
+    isDarkMode: Boolean,
+    currentPalette: CampusPalette = CampusPalette.WARM_PAPER,
+    appPreferences: AppPreferencesState = AppPreferencesState(),
+    openWidgetQuickAddInitially: Boolean = false,
+    openPomodoroTabTrigger: Int = 0,
+    onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
+    onToggleDarkMode: () -> Unit,
+    onSelectPalette: (CampusPalette) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val viewModel: MemoViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = runCatching {
+                    if (com.google.firebase.FirebaseApp.getApps(app).isNotEmpty()) {
+                        FirebaseFirestore.getInstance(databaseId)
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+                val localStore = LocalMemoStore(app)
+                MemoViewModel(MemoRepository(db, localStore), currentUserId)
+            }
+        }
+    )
+
+    val pomodoroViewModel: PomodoroViewModel = viewModel()
+    LaunchedEffect(Unit) {
+        pomodoroViewModel.loadStatsIfNeeded(context)
+    }
+    LaunchedEffect(appPreferences.defaultPomodoroMinutes) {
+        pomodoroViewModel.applyPreferredFocusMinutes(appPreferences.defaultPomodoroMinutes)
+    }
+    LaunchedEffect(appPreferences.memoSortOrder) {
+        viewModel.setMemoSortOrder(appPreferences.memoSortOrder)
+    }
+
+    val memosState by viewModel.memosState.collectAsStateWithLifecycle()
+    val categories by viewModel.categoriesState.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val currentTimeMillis by viewModel.currentTimeMillis.collectAsStateWithLifecycle()
+    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val hasUndoableAction by viewModel.hasUndoableAction.collectAsStateWithLifecycle()
+
+    var currentTab by rememberSaveable { mutableStateOf(MainNavTab.HOME) }
+    var isEditorOpen by rememberSaveable { mutableStateOf(false) }
+    var openEditorWithNlp by rememberSaveable { mutableStateOf(false) }
+    var editingMemoId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editorDefaultDeadline by rememberSaveable { mutableLongStateOf(0L) }
+    var editorUseExactSlotTime by rememberSaveable { mutableStateOf(false) }
+    var showPaletteDialog by rememberSaveable { mutableStateOf(false) }
+    var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showWeekCalibrateDialog by rememberSaveable { mutableStateOf(false) }
+    var academicWeekVersion by rememberSaveable { mutableStateOf(0) }
+    var activeWeChatBanner by remember { mutableStateOf<WeChatBannerMessage?>(null) }
+    var widgetQuickAddHandled by rememberSaveable { mutableStateOf(false) }
+    var isImmersivePomodoroOpen by rememberSaveable { mutableStateOf(false) }
+    var showFocusAnalytics by rememberSaveable { mutableStateOf(false) }
+    var isHomeSearchExpanded by rememberSaveable { mutableStateOf(false) }
+    val homeSearchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(currentTab) {
+        if (currentTab != MainNavTab.HOME && isHomeSearchExpanded) {
+            isHomeSearchExpanded = false
+            if (searchQuery.isNotEmpty()) viewModel.updateSearchQuery("")
+        }
+    }
+
+    LaunchedEffect(isHomeSearchExpanded) {
+        if (isHomeSearchExpanded) {
+            homeSearchFocusRequester.requestFocus()
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> pomodoroViewModel.onAppBackgrounded(context)
+                Lifecycle.Event.ON_RESUME -> pomodoroViewModel.onAppForegrounded(context)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(openPomodoroTabTrigger) {
+        if (openPomodoroTabTrigger > 0) {
+            currentTab = MainNavTab.POMODORO
+        }
+    }
+
+    LaunchedEffect(openWidgetQuickAddInitially, widgetQuickAddHandled) {
+        if (!widgetQuickAddHandled && openWidgetQuickAddInitially) {
+            widgetQuickAddHandled = true
+            editingMemoId = null
+            openEditorWithNlp = false
+            editorDefaultDeadline = 0L
+            editorUseExactSlotTime = false
+            isEditorOpen = true
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        DDLNotificationHelper.bannerEvents.collect { msg ->
+            activeWeChatBanner = msg
+        }
+    }
+
+    LaunchedEffect(activeWeChatBanner) {
+        if (activeWeChatBanner != null) {
+            delay(5000L)
+            activeWeChatBanner = null
+        }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        pomodoroViewModel.events.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val allMemos = (memosState as? UiState.Success)?.data ?: emptyList()
+    LaunchedEffect(allMemos) {
+        pomodoroViewModel.syncBoundMemoFromList(allMemos)
+    }
+    val editingMemo = remember(allMemos, editingMemoId) {
+        editingMemoId?.let { id -> allMemos.firstOrNull { it.id == id } }
+    }
+    val currentAcademicWeekBadge = remember(currentTimeMillis, academicWeekVersion) {
+        com.example.system.CampusAcademicHelper.formatAcademicWeekBadge(context, currentTimeMillis)
+    }
+
+    LaunchedEffect(memosState, appPreferences.requireManualCheckForDaily) {
+        val loaded = memosState as? UiState.Success ?: return@LaunchedEffect
+        com.example.system.MemoTimeEngine.requireManualCheckForDaily = appPreferences.requireManualCheckForDaily
+        viewModel.syncSystemOutputs(context, loaded.data)
+    }
+
+    LaunchedEffect(snackbarMessage) {
+        snackbarMessage?.let { msg ->
+            val canUndo = hasUndoableAction
+            viewModel.clearSnackbar()
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (canUndo) "撤销" else null,
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed && canUndo) {
+                viewModel.undoLastAction(context)
+            }
+        }
+    }
+
+    if (currentTab == MainNavTab.HOME && isHomeSearchExpanded) {
+        BackHandler {
+            isHomeSearchExpanded = false
+            if (searchQuery.isNotEmpty()) viewModel.updateSearchQuery("")
+        }
+    }
+
+    if (currentTab != MainNavTab.HOME) {
+        BackHandler {
+            currentTab = MainNavTab.HOME
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val widthClass = WidthClass.fromWidth(maxWidth)
+        val openNewMemoEditor = {
+            editingMemoId = null
+            editorDefaultDeadline = 0L
+            editorUseExactSlotTime = false
+            isEditorOpen = true
+        }
+
+        CompositionLocalProvider(LocalWidthClass provides widthClass) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (!isImmersivePomodoroOpen && !showFocusAnalytics) {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (widthClass.useNavigationRail) {
+                            AtelierNavigationRail(
+                                currentTab = currentTab,
+                                onSelectTab = { currentTab = it },
+                                onNewMemo = openNewMemoEditor
+                            )
+                        }
+
+                        Scaffold(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            topBar = {
+                                AtelierEditorialHeader(
+                                    currentTab = currentTab,
+                                    currentAcademicWeekBadge = currentAcademicWeekBadge,
+                                    currentTimeMillis = currentTimeMillis,
+                                    isHomeSearchExpanded = isHomeSearchExpanded,
+                                    searchQuery = searchQuery,
+                                    searchFocusRequester = homeSearchFocusRequester,
+                                    showSettingsSheet = showSettingsSheet,
+                                    pomodoroViewModel = pomodoroViewModel,
+                                    onSearchQueryChange = viewModel::updateSearchQuery,
+                                    onExpandSearch = { isHomeSearchExpanded = true },
+                                    onCancelSearch = {
+                                        viewModel.updateSearchQuery("")
+                                        isHomeSearchExpanded = false
+                                    },
+                                    onOpenPalette = { showPaletteDialog = true },
+                                    onOpenSettings = { showSettingsSheet = true },
+                                    onOpenWeekCalibrate = { showWeekCalibrateDialog = true },
+                                    onJumpToPomodoro = { currentTab = MainNavTab.POMODORO }
+                                )
+                            },
+                            bottomBar = {
+                                if (widthClass.isCompact) {
+                                    AtelierFloatingDockBar(
+                                        currentTab = currentTab,
+                                        pomodoroViewModel = pomodoroViewModel,
+                                        onSelectTab = { currentTab = it },
+                                        onNewMemo = openNewMemoEditor
+                                    )
+                                }
+                            },
+                            snackbarHost = { AtelierSnackbarHost(hostState = snackbarHostState) }
+                        ) { innerPadding ->
+                            Box(
+                                contentAlignment = Alignment.TopCenter,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .then(
+                                            if (widthClass.contentMaxWidth != androidx.compose.ui.unit.Dp.Unspecified) {
+                                                Modifier.widthIn(max = widthClass.contentMaxWidth)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                ) {
+                                    when (val state = memosState) {
+                                        is UiState.Loading -> {
+                                            Md3LoadingState(message = "正在加载学途备忘...")
+                                        }
+                                        is UiState.Error -> {
+                                            Md3ErrorState(
+                                                title = "数据加载失败",
+                                                message = state.message
+                                            )
+                                        }
+                    is UiState.Success -> {
+                        val reducedMotion = com.example.ui.theme.LocalReducedMotion.current
+                        var visitedTabNames by rememberSaveable {
+                            mutableStateOf(listOf(MainNavTab.HOME.name))
+                        }
+                        LaunchedEffect(currentTab) {
+                            if (currentTab.name !in visitedTabNames) {
+                                visitedTabNames = visitedTabNames + currentTab.name
+                            }
+                        }
+                        val activeVisitedNames = remember(visitedTabNames, currentTab) {
+                            if (currentTab.name in visitedTabNames) {
+                                visitedTabNames
+                            } else {
+                                visitedTabNames + currentTab.name
+                            }
+                        }
+
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            MainNavTab.entries.forEach { tab ->
+                                if (tab.name in activeVisitedNames) {
+                                    key(tab.name) {
+                                        val isSelected = tab == currentTab
+                                        KeepAliveTabSlot(
+                                            isSelected = isSelected,
+                                            animateFirstAppear = tab != MainNavTab.HOME,
+                                            reducedMotion = reducedMotion
+                                        ) {
+                                            when (tab) {
+                                                MainNavTab.HOME -> {
+                                                    HomeTabContainer(
+                                                        allMemos = state.data,
+                                                        categories = categories,
+                                                        searchQuery = searchQuery,
+                                                        currentTimeMillis = currentTimeMillis,
+                                                        appPreferences = appPreferences,
+                                                        viewModel = viewModel,
+                                                        context = context,
+                                                        onEditMemo = { memo ->
+                                                            editingMemoId = memo.id
+                                                            editorDefaultDeadline = memo.deadlineMillis
+                                                            editorUseExactSlotTime = false
+                                                            isEditorOpen = true
+                                                        },
+                                                        onStartPomodoroForMemo = { memo ->
+                                                            pomodoroViewModel.bindMemoTask(memo)
+                                                            currentTab = MainNavTab.POMODORO
+                                                        },
+                                                        onCreateTodayMemo = {
+                                                            editingMemoId = null
+                                                            editorDefaultDeadline = 0L
+                                                            editorUseExactSlotTime = false
+                                                            isEditorOpen = true
+                                                        }
+                                                    )
+                                                }
+                                                MainNavTab.CALENDAR -> {
+                                                    CalendarTabContainer(
+                                                        allMemos = state.data,
+                                                        currentTimeMillis = currentTimeMillis,
+                                                        academicWeekVersion = academicWeekVersion,
+                                                        compactCardMode = appPreferences.compactCardMode,
+                                                        viewModel = viewModel,
+                                                        context = context,
+                                                        onCreateMemoAtDate = { targetDateMillis ->
+                                                            editingMemoId = null
+                                                            openEditorWithNlp = false
+                                                            editorDefaultDeadline = targetDateMillis
+                                                            editorUseExactSlotTime = false
+                                                            isEditorOpen = true
+                                                        },
+                                                        onCreateMemoAtSlot = { slotStartMillis ->
+                                                            editingMemoId = null
+                                                            openEditorWithNlp = false
+                                                            editorDefaultDeadline = slotStartMillis
+                                                            editorUseExactSlotTime = true
+                                                            isEditorOpen = true
+                                                        },
+                                                        onEditMemo = { memo ->
+                                                            editingMemoId = memo.id
+                                                            openEditorWithNlp = false
+                                                            editorDefaultDeadline = memo.deadlineMillis
+                                                            editorUseExactSlotTime = false
+                                                            isEditorOpen = true
+                                                        },
+                                                        onStartPomodoroForMemo = { memo ->
+                                                            pomodoroViewModel.bindMemoTask(memo)
+                                                            currentTab = MainNavTab.POMODORO
+                                                        }
+                                                    )
+                                                }
+                                                MainNavTab.POMODORO -> {
+                                                    PomodoroTabContainer(
+                                                        viewModel = viewModel,
+                                                        pomodoroViewModel = pomodoroViewModel,
+                                                        context = context,
+                                                        onOpenFocusAnalytics = { showFocusAnalytics = true },
+                                                        onEnterImmersiveClock = { isImmersivePomodoroOpen = true }
+                                                    )
+                                                }
+                                                MainNavTab.ASSISTANT -> {
+                                                    AssistantTabContainer(
+                                                        allMemos = state.data,
+                                                        currentTimeMillis = currentTimeMillis,
+                                                        academicWeekVersion = academicWeekVersion,
+                                                        categories = categories,
+                                                        appPreferences = appPreferences,
+                                                        viewModel = viewModel,
+                                                        pomodoroViewModel = pomodoroViewModel,
+                                                        context = context,
+                                                        onSwitchToHome = { currentTab = MainNavTab.HOME },
+                                                        onSwitchToPomodoro = { currentTab = MainNavTab.POMODORO },
+                                                        onOpenMemo = { memo ->
+                                                            editingMemoId = memo.id
+                                                            editorDefaultDeadline = memo.deadlineMillis
+                                                            editorUseExactSlotTime = false
+                                                            isEditorOpen = true
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+        if (isEditorOpen) {
+                RichTextMemoEditorSheet(
+                    initialMemo = editingMemo,
+                    initialDefaultDeadlineMillis = editorDefaultDeadline,
+                    useExactInitialTime = editorUseExactSlotTime,
+                    defaultReminderOffsetMinutes = appPreferences.defaultReminderOffsetMinutes,
+                    defaultReminderMode = appPreferences.defaultReminderMode,
+                    defaultShowInCountdown = appPreferences.defaultShowInCountdown,
+                    openNoticeExtractInitially = openEditorWithNlp,
+                    availableCategories = categories,
+                    onAddCustomCategory = viewModel::addCustomCategory,
+                    onDeleteCategory = viewModel::deleteCategory,
+                    onDismiss = {
+                        isEditorOpen = false
+                        openEditorWithNlp = false
+                        editorUseExactSlotTime = false
+                        editingMemoId = null
+                    },
+                    onSave = { existingId, title, plainContent, styleSpansJson, imageUrisJson, category, isAllDay, startTimeMillis, deadlineMillis, reminderMillis, reminderOffsetMinutes, reminderMode, repeatRule, location, isCompleted, isPinnedToNotification, showInCountdown, priority ->
+                        viewModel.saveMemo(
+                            context = context,
+                            existingId = existingId,
+                            title = title,
+                            plainContent = plainContent,
+                            styleSpansJson = styleSpansJson,
+                            imageUrisJson = imageUrisJson,
+                            category = category,
+                            isAllDay = isAllDay,
+                            startTimeMillis = startTimeMillis,
+                            deadlineMillis = deadlineMillis,
+                            reminderMillis = reminderMillis,
+                            reminderOffsetMinutes = reminderOffsetMinutes,
+                            reminderMode = reminderMode,
+                            repeatRule = repeatRule,
+                            location = location,
+                            isCompleted = isCompleted,
+                            isPinnedToNotification = isPinnedToNotification,
+                            showInCountdown = showInCountdown,
+                            priority = priority
+                        )
+                    }
+                )
+            }
+
+            if (showSettingsSheet) {
+                SettingsMenuSheet(
+                    allMemos = allMemos,
+                    preferences = appPreferences,
+                    currentAcademicWeekBadge = currentAcademicWeekBadge,
+                    onUpdatePreferences = { updated ->
+                        onUpdateAppPreferences(updated)
+                    },
+                    onOpenWeekCalibrate = {
+                        showSettingsSheet = false
+                        showWeekCalibrateDialog = true
+                    },
+                    onExportBackupJson = viewModel::exportBackupJson,
+                    onImportBackupJson = { rawJson ->
+                        viewModel.importBackupJson(context, rawJson)
+                    },
+                    onClearCompletedMemos = { completedList ->
+                        viewModel.clearCompletedMemos(context, completedList)
+                    },
+                    onRestoreDefaultCategories = viewModel::restoreDefaultCategories,
+                    cloudUserEmail = cloudUserEmail,
+                    isCloudSyncBusy = isCloudSyncBusy,
+                    onSignInCloudAccount = onSignInCloudAccount?.let { signIn ->
+                        { signIn(viewModel::showMessage) }
+                    },
+                    onSignOutCloudAccount = onSignOutCloudAccount?.let { signOut ->
+                        { signOut(viewModel::showMessage) }
+                    },
+                    onShowMessage = viewModel::showMessage,
+                    onDismiss = { showSettingsSheet = false }
+                )
+            }
+
+            if (showPaletteDialog) {
+                PalettePickerBottomSheet(
+                    currentPalette = currentPalette,
+                    isDarkMode = isDarkMode,
+                    useDynamicColor = appPreferences.useDynamicColor,
+                    onSelectPalette = onSelectPalette,
+                    onToggleDynamicColor = { enabled ->
+                        onUpdateAppPreferences(appPreferences.copy(useDynamicColor = enabled))
+                    },
+                    onToggleDarkMode = onToggleDarkMode,
+                    onDismiss = { showPaletteDialog = false }
+                )
+            }
+
+            if (showWeekCalibrateDialog) {
+                val currentWeekNum = com.example.system.CampusAcademicHelper.getAcademicWeekNumber(context, currentTimeMillis)
+                AtelierDialog(
+                    onDismissRequest = { showWeekCalibrateDialog = false },
+                    eyebrow = "ACADEMIC CALENDAR · WK $currentWeekNum",
+                    title = "校准当前教学周次",
+                    actions = {
+                        TextButton(
+                            onClick = { showWeekCalibrateDialog = false },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("关闭", style = EmphasizedTypography.labelLarge)
+                        }
+                    }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "选择本周对应的学校教学周次，日历与新建备忘将自动换算所有日期的教学周：",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            (1..20).chunked(4).forEach { rowWeeks ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    rowWeeks.forEach { week ->
+                                        val selected = week == currentWeekNum
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                CampusDepth.editorialCardContainer()
+                                            },
+                                            border = if (selected) {
+                                                null
+                                            } else {
+                                                CampusDepth.hairlineBorder()
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .clip(MaterialTheme.shapes.small)
+                                                .clickable {
+                                                    com.example.system.CampusAcademicHelper.setCurrentAcademicWeek(
+                                                        context = context,
+                                                        currentWeekNumber = week,
+                                                        nowMillis = currentTimeMillis
+                                                    )
+                                                    academicWeekVersion++
+                                                    showWeekCalibrateDialog = false
+                                                }
+                                                .testTag("calibrate_week_$week")
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "W$week",
+                                                    style = ChronoTypography.telemetryPill,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Isolated Pomodoro Overlays & Dialogs (prevents 1Hz timer ticks from recomposing MainScreen/Tabs)
+        val reducedMotionOverlay = com.example.ui.theme.LocalReducedMotion.current
+        PomodoroOverlaysHost(
+            allMemos = allMemos,
+            viewModel = viewModel,
+            pomodoroViewModel = pomodoroViewModel,
+            context = context,
+            showFocusAnalytics = showFocusAnalytics,
+            isImmersivePomodoroOpen = isImmersivePomodoroOpen,
+            reducedMotion = reducedMotionOverlay,
+            onDismissFocusAnalytics = { showFocusAnalytics = false },
+            onExitImmersiveClock = { isImmersivePomodoroOpen = false }
+        )
+
+        // WeChat-style Top Floating Message Pop-up Banner Overlay
+        AnimatedVisibility(
+            visible = activeWeChatBanner != null,
+            enter = slideInVertically(
+                animationSpec = tween(
+                    com.example.ui.theme.CampusMotion.duration(com.example.ui.theme.CampusMotion.Panel, reducedMotionOverlay),
+                    easing = com.example.ui.theme.CampusMotion.EaseOutCubic
+                ),
+                initialOffsetY = { -it }
+            ) + fadeIn(tween(com.example.ui.theme.CampusMotion.duration(com.example.ui.theme.CampusMotion.Standard, reducedMotionOverlay))),
+            exit = slideOutVertically(
+                animationSpec = tween(
+                    com.example.ui.theme.CampusMotion.duration(com.example.ui.theme.CampusMotion.Standard, reducedMotionOverlay),
+                    easing = com.example.ui.theme.CampusMotion.EaseInQuick
+                ),
+                targetOffsetY = { -it }
+            ) + fadeOut(tween(com.example.ui.theme.CampusMotion.duration(com.example.ui.theme.CampusMotion.Micro, reducedMotionOverlay))),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            activeWeChatBanner?.let { banner ->
+                WeChatStyleMessagePopupBanner(
+                    banner = banner,
+                    onClick = {
+                        val matched = allMemos.firstOrNull { it.id == banner.id }
+                        activeWeChatBanner = null
+                        if (matched != null) {
+                            editingMemoId = matched.id
+                            editorDefaultDeadline = matched.deadlineMillis
+                            isEditorOpen = true
+                        }
+                    },
+                    onDismiss = { activeWeChatBanner = null }
+                )
+            }
+        }
+        }
+    }
+}
+
+@Composable
+private fun WeChatStyleMessagePopupBanner(
+    banner: WeChatBannerMessage,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = CampusDepth.hairlineBorder(emphasis = true),
+        shadowElevation = CampusDepth.floatingShadowElevation(),
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 560.dp)
+            .testTag("wechat_style_popup_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = CampusDepth.hairlineBorder(
+                    highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                ),
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.ChatBubble,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = banner.title,
+                    style = EmphasizedTypography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    text = banner.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "关闭弹窗",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Chrono-Paper Atelier floating SnackbarHost with crisp hairline rim, high-contrast paper card face,
+ * and 48.dp pill action button for instant "撤销" undo affordances.
+ */
+@Composable
+private fun AtelierSnackbarHost(hostState: SnackbarHostState) {
+    SnackbarHost(
+        hostState = hostState,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .widthIn(max = 520.dp)
+    ) { snackbarData ->
+        Surface(
+            shape = CampusShapeTokens.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            border = CampusDepth.hairlineBorder(emphasis = true),
+            shadowElevation = CampusDepth.floatingShadowElevation(),
+            tonalElevation = 0.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("atelier_snackbar")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 16.dp,
+                        end = if (snackbarData.visuals.actionLabel != null) 8.dp else 16.dp,
+                        top = 10.dp,
+                        bottom = 10.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = snackbarData.visuals.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                snackbarData.visuals.actionLabel?.let { actionLabel ->
+                    Spacer(modifier = Modifier.width(10.dp))
+                    TextButton(
+                        onClick = { snackbarData.performAction() },
+                        shape = CampusShapeTokens.pill,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("atelier_snackbar_action_btn")
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = EmphasizedTypography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
