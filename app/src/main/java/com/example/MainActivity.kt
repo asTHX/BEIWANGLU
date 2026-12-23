@@ -190,6 +190,8 @@ enum class MainNavTab(val label: String) {
 
 class MainActivity : ComponentActivity() {
     private val openPomodoroTabTrigger = mutableIntStateOf(0)
+    private val openWidgetQuickAddTrigger = mutableIntStateOf(0)
+    private val pendingFocusMemoId = mutableStateOf<String?>(null)
     @Volatile
     private var immersiveFullscreenEnabled: Boolean = false
 
@@ -198,6 +200,13 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, false)) {
             openPomodoroTabTrigger.intValue += 1
+        }
+        val focusMemoId = intent.getStringExtra(DDLNotificationHelper.EXTRA_BIND_MEMO_ID)
+        if (!focusMemoId.isNullOrBlank()) {
+            pendingFocusMemoId.value = focusMemoId
+        }
+        if (intent.getBooleanExtra(DDLAppWidgetProvider.EXTRA_WIDGET_QUICK_ADD, false)) {
+            openWidgetQuickAddTrigger.intValue += 1
         }
     }
 
@@ -231,9 +240,15 @@ class MainActivity : ComponentActivity() {
         applyImmersiveSystemBars(window, immersiveFullscreenEnabled)
 
         com.example.system.MemoTimeEngine.requireManualCheckForDaily = initialPrefs.requireManualCheckForDaily
-        val openWidgetQuickAdd = intent?.getBooleanExtra(DDLAppWidgetProvider.EXTRA_WIDGET_QUICK_ADD, false) == true
+        if (intent?.getBooleanExtra(DDLAppWidgetProvider.EXTRA_WIDGET_QUICK_ADD, false) == true) {
+            openWidgetQuickAddTrigger.intValue += 1
+        }
         if (intent?.getBooleanExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, false) == true) {
             openPomodoroTabTrigger.intValue += 1
+        }
+        val initialFocusMemoId = intent?.getStringExtra(DDLNotificationHelper.EXTRA_BIND_MEMO_ID)
+        if (!initialFocusMemoId.isNullOrBlank()) {
+            pendingFocusMemoId.value = initialFocusMemoId
         }
 
         setContent {
@@ -251,6 +266,11 @@ class MainActivity : ComponentActivity() {
                 applyImmersiveSystemBars(window, appPrefs.immersiveFullscreen)
             }
 
+            // Keep desktop widget synchronized whenever system dark mode changes while following system theme
+            LaunchedEffect(isDarkMode, currentPalette, appPrefs.useDynamicColor) {
+                DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
+            }
+
             CompositionLocalProvider(LocalImmersiveFullscreen provides appPrefs.immersiveFullscreen) {
                 MyApplicationTheme(
                     darkTheme = isDarkMode,
@@ -261,19 +281,23 @@ class MainActivity : ComponentActivity() {
                         isDarkMode = isDarkMode,
                         currentPalette = currentPalette,
                         appPreferences = appPrefs,
-                        openWidgetQuickAddInitially = openWidgetQuickAdd,
+                        openWidgetQuickAddTrigger = openWidgetQuickAddTrigger.intValue,
                         openPomodoroTabTrigger = openPomodoroTabTrigger.intValue,
+                        pendingFocusMemoId = pendingFocusMemoId.value,
+                        onConsumePendingFocusMemo = { pendingFocusMemoId.value = null },
                         onUpdateAppPreferences = { updated ->
                             appPrefs = updated
                             immersiveFullscreenEnabled = updated.immersiveFullscreen
                             applyImmersiveSystemBars(window, updated.immersiveFullscreen)
                             AppPreferencesState.save(themePrefs, updated)
+                            DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
                         },
                         onToggleDarkMode = {
                             val nextMode = if (isDarkMode) ThemePreferenceMode.LIGHT else ThemePreferenceMode.DARK
                             val updated = appPrefs.copy(themeMode = nextMode)
                             appPrefs = updated
                             AppPreferencesState.save(themePrefs, updated)
+                            DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
                         },
                         onSelectPalette = { newPalette ->
                             val updated = appPrefs.copy(
@@ -282,6 +306,7 @@ class MainActivity : ComponentActivity() {
                             )
                             appPrefs = updated
                             AppPreferencesState.save(themePrefs, updated)
+                            DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
                         }
                     )
                 }
@@ -295,8 +320,10 @@ fun AppRoot(
     isDarkMode: Boolean,
     currentPalette: CampusPalette = CampusPalette.WARM_PAPER,
     appPreferences: AppPreferencesState = AppPreferencesState(),
-    openWidgetQuickAddInitially: Boolean = false,
+    openWidgetQuickAddTrigger: Int = 0,
     openPomodoroTabTrigger: Int = 0,
+    pendingFocusMemoId: String? = null,
+    onConsumePendingFocusMemo: () -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
     onToggleDarkMode: () -> Unit,
     onSelectPalette: (CampusPalette) -> Unit = {}
@@ -368,8 +395,10 @@ fun AppRoot(
         isDarkMode = isDarkMode,
         currentPalette = currentPalette,
         appPreferences = appPreferences,
-        openWidgetQuickAddInitially = openWidgetQuickAddInitially,
+        openWidgetQuickAddTrigger = openWidgetQuickAddTrigger,
         openPomodoroTabTrigger = openPomodoroTabTrigger,
+        pendingFocusMemoId = pendingFocusMemoId,
+        onConsumePendingFocusMemo = onConsumePendingFocusMemo,
         onUpdateAppPreferences = onUpdateAppPreferences,
         onToggleDarkMode = onToggleDarkMode,
         onSelectPalette = onSelectPalette
@@ -387,8 +416,10 @@ fun AuthenticatedCampusDDLApp(
     isDarkMode: Boolean,
     currentPalette: CampusPalette = CampusPalette.WARM_PAPER,
     appPreferences: AppPreferencesState = AppPreferencesState(),
-    openWidgetQuickAddInitially: Boolean = false,
+    openWidgetQuickAddTrigger: Int = 0,
     openPomodoroTabTrigger: Int = 0,
+    pendingFocusMemoId: String? = null,
+    onConsumePendingFocusMemo: () -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
     onToggleDarkMode: () -> Unit,
     onSelectPalette: (CampusPalette) -> Unit = {}
@@ -446,7 +477,7 @@ fun AuthenticatedCampusDDLApp(
     var showWeekCalibrateDialog by rememberSaveable { mutableStateOf(false) }
     var academicWeekVersion by rememberSaveable { mutableStateOf(0) }
     var activeWeChatBanner by remember { mutableStateOf<WeChatBannerMessage?>(null) }
-    var widgetQuickAddHandled by rememberSaveable { mutableStateOf(false) }
+    var lastHandledWidgetQuickAdd by rememberSaveable { mutableIntStateOf(0) }
     var isImmersivePomodoroOpen by rememberSaveable { mutableStateOf(false) }
     var showFocusAnalytics by rememberSaveable { mutableStateOf(false) }
     var isHomeSearchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -484,9 +515,9 @@ fun AuthenticatedCampusDDLApp(
         }
     }
 
-    LaunchedEffect(openWidgetQuickAddInitially, widgetQuickAddHandled) {
-        if (!widgetQuickAddHandled && openWidgetQuickAddInitially) {
-            widgetQuickAddHandled = true
+    LaunchedEffect(openWidgetQuickAddTrigger) {
+        if (openWidgetQuickAddTrigger > lastHandledWidgetQuickAdd) {
+            lastHandledWidgetQuickAdd = openWidgetQuickAddTrigger
             editingMemoId = null
             openEditorWithNlp = false
             editorDefaultDeadline = 0L
@@ -536,6 +567,16 @@ fun AuthenticatedCampusDDLApp(
     LaunchedEffect(allMemos) {
         pomodoroViewModel.syncBoundMemoFromList(allMemos)
     }
+    LaunchedEffect(pendingFocusMemoId, memosState) {
+        val targetId = pendingFocusMemoId ?: return@LaunchedEffect
+        val loaded = memosState as? UiState.Success ?: return@LaunchedEffect
+        val matched = loaded.data.firstOrNull { it.id == targetId }
+        if (matched != null) {
+            pomodoroViewModel.bindMemoTask(matched)
+        }
+        currentTab = MainNavTab.POMODORO
+        onConsumePendingFocusMemo()
+    }
     val editingMemo = remember(allMemos, editingMemoId) {
         editingMemoId?.let { id -> allMemos.firstOrNull { it.id == id } }
     }
@@ -543,7 +584,7 @@ fun AuthenticatedCampusDDLApp(
         com.example.system.CampusAcademicHelper.formatAcademicWeekBadge(context, currentTimeMillis)
     }
 
-    LaunchedEffect(memosState, appPreferences.requireManualCheckForDaily) {
+    LaunchedEffect(memosState, appPreferences.requireManualCheckForDaily, appPreferences.enableOngoingNotification) {
         val loaded = memosState as? UiState.Success ?: return@LaunchedEffect
         com.example.system.MemoTimeEngine.requireManualCheckForDaily = appPreferences.requireManualCheckForDaily
         viewModel.syncSystemOutputs(context, loaded.data)
@@ -945,6 +986,7 @@ fun AuthenticatedCampusDDLApp(
                                                         nowMillis = currentTimeMillis
                                                     )
                                                     academicWeekVersion++
+                                                    DDLAppWidgetProvider.requestWidgetUpdate(context)
                                                     showWeekCalibrateDialog = false
                                                 }
                                                 .testTag("calibrate_week_$week")

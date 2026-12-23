@@ -48,8 +48,11 @@ object DDLNotificationHelper {
     const val CHANNEL_ALARM_ID = "campus_ddl_alarm_channel"
     const val CHANNEL_WECHAT_POPUP_ID = "campus_ddl_heads_up_v4"
     private const val LEGACY_POPUP_CHANNEL_ID = "campus_wechat_message_popup_v3"
-    private const val ONGOING_NOTIFICATION_ID = 1001
+    const val EXTRA_BIND_MEMO_ID = "extra_bind_memo_id"
+    internal const val ONGOING_NOTIFICATION_ID = 1001
     private const val DIGEST_NOTIFICATION_ID = 1002
+    private const val ONGOING_COMPLETE_REQ_CODE = 10011
+    private const val ONGOING_FOCUS_REQ_CODE = 10012
 
     private val _bannerEvents = MutableSharedFlow<WeChatBannerMessage>(extraBufferCapacity = 8)
     val bannerEvents: SharedFlow<WeChatBannerMessage> = _bannerEvents.asSharedFlow()
@@ -164,30 +167,28 @@ object DDLNotificationHelper {
         val subtitleText: String
         val inboxStyle: NotificationCompat.InboxStyle?
 
-        if (focusedMemos.isEmpty()) {
-            titleText = "学途备忘录"
-            subtitleText = "今日暂无紧急待办事项"
-            inboxStyle = null
-        } else if (focusedMemos.size == 1) {
-            val single = focusedMemos.first()
-            titleText = single.title
-            subtitleText = MemoTimeEngine.formatOngoingSummaryStatus(single, now)
+        if (topMemo == null) {
+            titleText = "此刻清净，暂无待办"
+            subtitleText = "点击进入学途备忘录记录新日程"
             inboxStyle = null
         } else {
-            titleText = "待办事项 (共 ${focusedMemos.size} 项)"
-            subtitleText = if (topMemo != null) {
-                MemoTimeEngine.formatOngoingInboxLine(topMemo, now)
+            val topSchedule = MemoTimeEngine.formatWidgetSpotlightTime(topMemo, now)
+            titleText = topMemo.title
+            subtitleText = if (focusedMemos.size > 1) {
+                "$topSchedule · 另有 ${focusedMemos.size - 1} 项待办"
             } else {
-                "点击查看今日待办"
+                topSchedule
             }
-            inboxStyle = NotificationCompat.InboxStyle().also { style ->
-                style.setBigContentTitle("今日与近期核心待办 (${focusedMemos.size} 项)")
-                focusedMemos.take(5).forEach { item ->
-                    style.addLine(MemoTimeEngine.formatOngoingInboxLine(item, now))
+            inboxStyle = if (focusedMemos.size > 1) {
+                NotificationCompat.InboxStyle().also { style ->
+                    style.setBigContentTitle(topMemo.title)
+                    focusedMemos.take(4).forEach { item ->
+                        style.addLine(MemoTimeEngine.formatOngoingInboxLine(item, now))
+                    }
+                    style.setSummaryText("共 ${focusedMemos.size} 项待办")
                 }
-                if (focusedMemos.size > 5) {
-                    style.setSummaryText("还有 ${focusedMemos.size - 5} 项待办")
-                }
+            } else {
+                null
             }
         }
 
@@ -205,6 +206,7 @@ object DDLNotificationHelper {
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(titleText)
             .setContentText(subtitleText)
+            .setShowWhen(false)
             .setOngoing(ongoingEnabled)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
@@ -215,6 +217,47 @@ object DDLNotificationHelper {
 
         if (inboxStyle != null) {
             builder.setStyle(inboxStyle)
+        }
+
+        if (topMemo != null && topMemo.id.isNotBlank()) {
+            // Quick Action 1: 标记完成 (marks top task complete & refreshes both ongoing notification and widget)
+            val markCompleteIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
+                action = MemoAlarmScheduler.ACTION_MARK_COMPLETE
+                putExtra("memo_id", topMemo.id)
+                putExtra("memo_title", topMemo.title)
+                putExtra("notification_id", -1)
+            }
+            val markCompletePendingIntent = PendingIntent.getBroadcast(
+                context,
+                ONGOING_COMPLETE_REQ_CODE,
+                markCompleteIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            // Quick Action 2: 开始专注 (opens Pomodoro tab and binds top task automatically)
+            val startFocusIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, true)
+                putExtra(EXTRA_BIND_MEMO_ID, topMemo.id)
+            }
+            val startFocusPendingIntent = PendingIntent.getActivity(
+                context,
+                ONGOING_FOCUS_REQ_CODE,
+                startFocusIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            builder
+                .addAction(
+                    android.R.drawable.checkbox_on_background,
+                    "标记完成",
+                    markCompletePendingIntent
+                )
+                .addAction(
+                    android.R.drawable.ic_media_play,
+                    "开始专注",
+                    startFocusPendingIntent
+                )
         }
 
         val notification = builder.build()
@@ -393,17 +436,24 @@ object DDLNotificationHelper {
     fun showDailyDigestNotification(
         context: Context,
         digestTitle: String,
-        topMemo: MemoItem,
-        totalCount: Int
+        items: List<MemoItem>,
+        scopeLabel: String = "未来 72 小时内",
+        nowMillis: Long = System.currentTimeMillis()
     ) {
         ensureChannels(context)
         if (!hasNotificationPermission(context)) return
+        val topMemo = items.firstOrNull() ?: return
 
-        val countdownLine = MemoTimeEngine.formatOngoingInboxLine(topMemo)
-        val subtitle = if (totalCount > 1) {
-            "首项：$countdownLine · 共 $totalCount 项待完成"
-        } else {
-            countdownLine
+        val topTime = MemoTimeEngine.formatNotificationCompactTime(topMemo, nowMillis)
+        val collapsedBody = "最近一项：$topTime ${topMemo.title}"
+
+        val inboxStyle = NotificationCompat.InboxStyle().also { style ->
+            style.setBigContentTitle(digestTitle)
+            style.addLine("统计范围：$scopeLabel")
+            items.take(4).forEach { item ->
+                style.addLine(MemoTimeEngine.formatOngoingInboxLine(item, nowMillis))
+            }
+            style.setSummaryText("统计范围：$scopeLabel · 共 ${items.size} 项")
         }
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -419,10 +469,11 @@ object DDLNotificationHelper {
         val notification = NotificationCompat.Builder(context, CHANNEL_WECHAT_POPUP_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(digestTitle)
-            .setContentText(subtitle)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
+            .setContentText(collapsedBody)
+            .setStyle(inboxStyle)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
@@ -432,6 +483,20 @@ object DDLNotificationHelper {
         } catch (e: SecurityException) {
             Log.w("DDLNotification", "Cannot post daily digest notification", e)
         }
+    }
+
+    fun showDailyDigestNotification(
+        context: Context,
+        digestTitle: String,
+        topMemo: MemoItem,
+        totalCount: Int
+    ) {
+        showDailyDigestNotification(
+            context = context,
+            digestTitle = digestTitle,
+            items = listOf(topMemo),
+            scopeLabel = if (totalCount > 1) "近期共 $totalCount 项" else "今明两日"
+        )
     }
 
     fun formatCountdownText(deadlineMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
@@ -494,7 +559,7 @@ object MemoAlarmScheduler {
      */
     fun computeNextDailyPulseMillis(nowMillis: Long = System.currentTimeMillis()): Long {
         val minTrigger = nowMillis + 60_000L
-        val slotHoursMinutes = listOf(0 to 5, 7 to 30)
+        val slotHoursMinutes = listOf(0 to 5, 7 to 30, 20 to 30)
         val candidates = mutableListOf<Long>()
         for (dayOffset in 0..1) {
             for ((hour, minute) in slotHoursMinutes) {
@@ -1194,12 +1259,14 @@ class MemoAlarmReceiver : BroadcastReceiver() {
             MemoAlarmScheduler.ACTION_MARK_COMPLETE -> {
                 val memoId = intent.getStringExtra("memo_id") ?: return
                 val title = intent.getStringExtra("memo_title") ?: "备忘事项"
-                val notificationId = intent.getIntExtra("notification_id", memoId.hashCode())
+                val notificationId = intent.getIntExtra("notification_id", -1)
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         MemoAlarmScheduler.cancelReminder(context, memoId)
-                        DDLNotificationHelper.cancelNotification(context, notificationId)
+                        if (notificationId != -1 && notificationId != DDLNotificationHelper.ONGOING_NOTIFICATION_ID) {
+                            DDLNotificationHelper.cancelNotification(context, notificationId)
+                        }
                         val currentMemos = LocalMemoStore.readMemosSnapshotDirect(context)
                         val targetMemo = currentMemos.firstOrNull { it.id == memoId }
                         val now = System.currentTimeMillis()
@@ -1307,7 +1374,7 @@ class MemoAlarmReceiver : BroadcastReceiver() {
                         MemoAlarmScheduler.scheduleNextDailyPulse(context)
                         DDLNotificationHelper.updateOngoingDDLNotification(context, allMemos)
                         DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, allMemos)
-                        DDLReminderGuardianWorker.checkAndSendMorningDigestIfNeeded(context, activeMemos, now)
+                        DDLReminderGuardianWorker.checkAndSendDailyDigestIfNeeded(context, activeMemos, now)
                         DDLReminderGuardianWorker.ensurePeriodicGuardianScheduled(context)
                     } catch (e: Exception) {
                         Log.w("MemoAlarmReceiver", "Failed to recover reminders/ongoing on $action", e)

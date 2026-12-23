@@ -474,8 +474,8 @@ internal fun SettingsRemindersPage(
         AtelierSettingsGroupCard {
             MinimalSettingSwitchRow(
                 icon = Icons.Outlined.NotificationsActive,
-                title = "每日晨间简报通知",
-                subtitle = "每天定时推送当日待办概览",
+                title = "每日早晚简报与盘点",
+                subtitle = "早间推送今明待办简报，晚间盘点未来 72 小时日程",
                 checked = dailyDigestEnabled,
                 onCheckedChange = onToggleDailyDigest,
                 testTag = "settings_daily_digest_switch"

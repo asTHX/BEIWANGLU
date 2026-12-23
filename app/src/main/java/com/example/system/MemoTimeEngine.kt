@@ -841,9 +841,12 @@ object MemoTimeEngine {
     }
 
     /**
-     * Formats the single-item subtitle or top summary in the Ongoing Notification.
+     * Formats clean, non-stale schedule copy for the Desktop Widget spotlight card and
+     * Ongoing Notification primary subtitle (e.g., "明天 11:50 开始", "今天 18:00 截止",
+     * "进行中 · 18:00 截止", "今天 全天", "已逾期 · 昨天 18:00").
+     * Avoids decaying minute-level countdowns that go stale between background refreshes.
      */
-    fun formatOngoingSummaryStatus(
+    fun formatWidgetSpotlightTime(
         memo: MemoItem,
         nowMillis: Long = System.currentTimeMillis()
     ): String {
@@ -854,34 +857,95 @@ object MemoTimeEngine {
         val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
 
         return when (phase) {
-            MemoLifecyclePhase.NO_DEADLINE -> norm.plainContent.ifBlank { "常驻待办" }
-            MemoLifecyclePhase.ALL_DAY_TODAY -> "今日全天待办"
-            MemoLifecyclePhase.ALL_DAY_UPCOMING -> {
-                "${formatSmartDayLabel(startMs, nowMillis)} 全天待办"
-            }
+            MemoLifecyclePhase.NO_DEADLINE -> "常驻待办"
+            MemoLifecyclePhase.ALL_DAY_TODAY -> "今天 全天"
+            MemoLifecyclePhase.ALL_DAY_UPCOMING -> "${formatSmartDayLabel(startMs, nowMillis)} 全天"
             MemoLifecyclePhase.UPCOMING -> {
                 val dayLabel = formatSmartDayLabel(startMs, nowMillis)
-                val prefix = if (dayLabel == "今天") "" else "$dayLabel "
-                "$prefix${timeFmt.format(Date(startMs))} 开始 · 距开始 ${formatDurationCompact(startMs - nowMillis)}"
+                "$dayLabel ${timeFmt.format(Date(startMs))} 开始"
             }
             MemoLifecyclePhase.IN_PROGRESS -> {
-                if (startMs in 1 until endMs && isSameDay(startMs, endMs)) {
-                    "进行中 (${timeFmt.format(Date(endMs))}截止) · 剩 ${formatDurationCompact(endMs - nowMillis)}"
+                if (startMs in 1 until endMs && isSameDay(startMs, endMs) && isSameDay(endMs, nowMillis)) {
+                    "进行中 · ${timeFmt.format(Date(endMs))} 截止"
                 } else {
-                    "距离截止：剩 ${formatDurationCompact(endMs - nowMillis)}"
+                    val dayLabel = formatSmartDayLabel(endMs, nowMillis)
+                    "$dayLabel ${timeFmt.format(Date(endMs))} 截止"
                 }
             }
             MemoLifecyclePhase.OVERDUE -> {
-                "已超时 ${formatDurationCompact(nowMillis - endMs)}"
+                val dayLabel = formatSmartDayLabel(endMs, nowMillis)
+                if (norm.isAllDay) {
+                    "已逾期 · $dayLabel"
+                } else {
+                    "已逾期 · $dayLabel ${timeFmt.format(Date(endMs))}"
+                }
             }
         }
     }
 
     /**
-     * Formats a single line in NotificationCompat.InboxStyle with a PREFIX-FIRST status tag
-     * so that even if a memo has a very long title, the critical time/status is never truncated on the right.
+     * Formats ultra-compact right-side time tags for Desktop Widget secondary rows
+     * (e.g., "今天 18:00", "明天 21:30", "后天", "3 天后", "已逾期") so task titles keep maximum width.
      */
-    fun formatOngoingInboxLine(
+    fun formatWidgetShortTimeTag(
+        memo: MemoItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val norm = effectiveActiveMemo(memo, nowMillis)
+        val phase = resolvePhase(norm, nowMillis)
+        val startMs = effectiveStartMillis(norm)
+        val endMs = effectiveDeadlineMillis(norm)
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
+        val shortDateFmt = SimpleDateFormat("MM.dd", Locale.CHINA)
+        val todayStart = normalizeToStartOfDay(nowMillis)
+
+        fun dayDiff(targetMs: Long): Long {
+            val targetStart = normalizeToStartOfDay(targetMs)
+            return Math.round((targetStart - todayStart).toDouble() / DAY_MS.toDouble()).toLong()
+        }
+
+        return when (phase) {
+            MemoLifecyclePhase.NO_DEADLINE -> "待办"
+            MemoLifecyclePhase.OVERDUE -> "已逾期"
+            MemoLifecyclePhase.ALL_DAY_TODAY -> "今天"
+            MemoLifecyclePhase.ALL_DAY_UPCOMING -> {
+                val diff = dayDiff(startMs)
+                when {
+                    diff <= 0L -> "今天"
+                    diff == 1L -> "明天"
+                    diff == 2L -> "后天"
+                    diff in 3L..7L -> "$diff 天后"
+                    else -> shortDateFmt.format(Date(startMs))
+                }
+            }
+            MemoLifecyclePhase.UPCOMING -> {
+                val diff = dayDiff(startMs)
+                when {
+                    diff <= 0L -> "今天 ${timeFmt.format(Date(startMs))}"
+                    diff == 1L -> "明天 ${timeFmt.format(Date(startMs))}"
+                    diff == 2L -> "后天"
+                    diff in 3L..7L -> "$diff 天后"
+                    else -> shortDateFmt.format(Date(startMs))
+                }
+            }
+            MemoLifecyclePhase.IN_PROGRESS -> {
+                val diff = dayDiff(endMs)
+                when {
+                    diff <= 0L -> "今天 ${timeFmt.format(Date(endMs))}"
+                    diff == 1L -> "明天 ${timeFmt.format(Date(endMs))}"
+                    diff == 2L -> "后天"
+                    diff in 3L..7L -> "$diff 天后"
+                    else -> shortDateFmt.format(Date(endMs))
+                }
+            }
+        }
+    }
+
+    /**
+     * Formats a clean, bracket-free time token for Notification InboxStyle lines and Digest bodies
+     * (e.g., "明天 11:50", "今天 18:00", "后天 全天", "已逾期", "常驻待办").
+     */
+    fun formatNotificationCompactTime(
         memo: MemoItem,
         nowMillis: Long = System.currentTimeMillis()
     ): String {
@@ -891,25 +955,38 @@ object MemoTimeEngine {
         val endMs = effectiveDeadlineMillis(norm)
         val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
 
-        val statusPrefix = when (phase) {
-            MemoLifecyclePhase.NO_DEADLINE -> "[待办]"
-            MemoLifecyclePhase.ALL_DAY_TODAY -> "[今日全天]"
-            MemoLifecyclePhase.ALL_DAY_UPCOMING -> "[${formatSmartDayLabel(startMs, nowMillis)}全天]"
-            MemoLifecyclePhase.UPCOMING -> {
-                val dayLabel = formatSmartDayLabel(startMs, nowMillis)
-                val shortDay = if (dayLabel == "今天") "" else "$dayLabel"
-                "[${shortDay}${timeFmt.format(Date(startMs))}开始·距${formatDurationCompact(startMs - nowMillis)}]"
+        return when (phase) {
+            MemoLifecyclePhase.NO_DEADLINE -> "常驻待办"
+            MemoLifecyclePhase.ALL_DAY_TODAY -> "今天 全天"
+            MemoLifecyclePhase.ALL_DAY_UPCOMING -> "${formatSmartDayLabel(startMs, nowMillis)} 全天"
+            MemoLifecyclePhase.UPCOMING -> "${formatSmartDayLabel(startMs, nowMillis)} ${timeFmt.format(Date(startMs))}"
+            MemoLifecyclePhase.IN_PROGRESS -> "${formatSmartDayLabel(endMs, nowMillis)} ${timeFmt.format(Date(endMs))}"
+            MemoLifecyclePhase.OVERDUE -> {
+                val dayLabel = formatSmartDayLabel(endMs, nowMillis)
+                if (norm.isAllDay) "已逾期 $dayLabel" else "已逾期 $dayLabel ${timeFmt.format(Date(endMs))}"
             }
-            MemoLifecyclePhase.IN_PROGRESS -> {
-                if (startMs in 1 until endMs && isSameDay(startMs, endMs)) {
-                    "[进行中·剩${formatDurationCompact(endMs - nowMillis)}]"
-                } else {
-                    "[剩${formatDurationCompact(endMs - nowMillis)}]"
-                }
-            }
-            MemoLifecyclePhase.OVERDUE -> "[已逾${formatDurationCompact(nowMillis - endMs)}]"
         }
-        return "$statusPrefix ${norm.title}"
+    }
+
+    /**
+     * Formats the single-item subtitle or top summary in the Ongoing Notification.
+     */
+    fun formatOngoingSummaryStatus(
+        memo: MemoItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String = formatWidgetSpotlightTime(memo, nowMillis)
+
+    /**
+     * Formats a single bracket-free line in NotificationCompat.InboxStyle with a concise
+     * non-stale time prefix followed by the clean task title.
+     */
+    fun formatOngoingInboxLine(
+        memo: MemoItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val norm = effectiveActiveMemo(memo, nowMillis)
+        val timePrefix = formatNotificationCompactTime(norm, nowMillis)
+        return "$timePrefix  ${norm.title}"
     }
 
     /**
