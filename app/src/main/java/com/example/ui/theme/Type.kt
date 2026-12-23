@@ -28,41 +28,46 @@ val PlusJakartaFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
-val JetBrainsMonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.SemiBold),
-    Font(R.font.jetbrains_mono, FontWeight.Bold)
-)
+/**
+ * Clean open-zero geometric numeral font family (Space Grotesk).
+ * Replaces dotted/slashed zero glyphs with crisp open `0` while keeping tabular alignment via `"tnum 1, zero 0"`.
+ */
+val ChronoNumeralFontFamily: FontFamily = SpaceGroteskFontFamily
+
+/**
+ * Legacy alias mapped to [ChronoNumeralFontFamily] so every clock, countdown, KPI, and badge
+ * across the entire app renders clean open zeros with zero horizontal jitter.
+ */
+val JetBrainsMonoFontFamily: FontFamily = ChronoNumeralFontFamily
 
 /**
  * Complete Material Design 3 15-step Type Scale calibrated for CJK reading density
- * (1.45x–1.55x comfortable Chinese line-height) + tabular-nums for all Display figures.
+ * (1.45x–1.55x comfortable Chinese line-height) + tabular open-zero numerals for Display figures.
  */
 val Typography = Typography(
     displayLarge = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 56.sp,
         lineHeight = 62.sp,
         letterSpacing = (-1.2).sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     ),
     displayMedium = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 44.sp,
         lineHeight = 50.sp,
         letterSpacing = (-0.8).sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     ),
     displaySmall = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 34.sp,
         lineHeight = 40.sp,
         letterSpacing = (-0.5).sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     ),
     headlineLarge = TextStyle(
         fontFamily = SpaceGroteskFontFamily,
@@ -142,12 +147,12 @@ val Typography = Typography(
         letterSpacing = 0.35.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 15.sp,
         letterSpacing = 0.45.sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     )
 )
 
@@ -171,48 +176,48 @@ object EmphasizedTypography {
 }
 
 /**
- * Dedicated Swiss-horology tabular numeral styles (`tnum` enforced on every style)
+ * Dedicated Swiss-horology tabular numeral styles (`tnum 1, zero 0` enforced on every style)
  * for zero-jitter ticking clocks, live DDL countdowns, academic week stamps, and KPI metrics.
  */
 object ChronoTypography {
     val heroClock: TextStyle = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 56.sp,
         lineHeight = 62.sp,
-        letterSpacing = (-1.5).sp,
-        fontFeatureSettings = "tnum"
+        letterSpacing = (-1.2).sp,
+        fontFeatureSettings = "tnum 1, zero 0"
     )
     val kpiMetric: TextStyle = TextStyle(
-        fontFamily = SpaceGroteskFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.8).sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     )
     val countdownValue: TextStyle = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 24.sp,
         letterSpacing = (-0.3).sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     )
     val telemetryPill: TextStyle = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.2.sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     )
     val eyebrowCode: TextStyle = TextStyle(
-        fontFamily = JetBrainsMonoFontFamily,
+        fontFamily = ChronoNumeralFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
         letterSpacing = 0.7.sp,
-        fontFeatureSettings = "tnum"
+        fontFeatureSettings = "tnum 1, zero 0"
     )
 }

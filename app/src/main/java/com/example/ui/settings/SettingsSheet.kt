@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -101,6 +103,7 @@ import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusPalette
 import com.example.ui.theme.CampusShapeTokens
+import com.example.ui.theme.DynamicWallpaperColorEngine
 import com.example.ui.theme.ChronoTypography
 import com.example.ui.theme.EmphasizedTypography
 import com.example.ui.theme.LocalExtendedColors
@@ -138,6 +141,7 @@ data class AppPreferencesState(
     val themeMode: ThemePreferenceMode = ThemePreferenceMode.SYSTEM,
     val selectedPaletteId: String = CampusPalette.WARM_PAPER.id,
     val useDynamicColor: Boolean = false,
+    val immersiveFullscreen: Boolean = false,
     val compactCardMode: Boolean = false,
     val showCountdownBannerOnHome: Boolean = true,
     val showTodayTodoCardOnHome: Boolean = true,
@@ -148,7 +152,7 @@ data class AppPreferencesState(
     val defaultReminderMode: String = "NOTIFICATION",
     val defaultPomodoroMinutes: Int = 25,
     val enableOngoingNotification: Boolean = true,
-    val confirmBeforeComplete: Boolean = true,
+    val confirmBeforeComplete: Boolean = false,
     val requireManualCheckForDaily: Boolean = false
 ) {
     companion object {
@@ -158,6 +162,7 @@ data class AppPreferencesState(
                 selectedPaletteId = prefs.getString("selected_palette", CampusPalette.WARM_PAPER.id)
                     ?: CampusPalette.WARM_PAPER.id,
                 useDynamicColor = prefs.getBoolean("pref_use_dynamic_color", false),
+                immersiveFullscreen = prefs.getBoolean("pref_immersive_fullscreen", false),
                 compactCardMode = prefs.getBoolean("pref_compact_card_mode", false),
                 showCountdownBannerOnHome = prefs.getBoolean("pref_show_countdown_banner", true),
                 showTodayTodoCardOnHome = prefs.getBoolean("pref_show_today_todo_card", true),
@@ -168,7 +173,7 @@ data class AppPreferencesState(
                 defaultReminderMode = prefs.getString("pref_default_reminder_mode", "NOTIFICATION") ?: "NOTIFICATION",
                 defaultPomodoroMinutes = prefs.getInt("pref_default_pomodoro_minutes", 25),
                 enableOngoingNotification = prefs.getBoolean("pref_enable_ongoing_notification", true),
-                confirmBeforeComplete = prefs.getBoolean("pref_confirm_before_complete", true),
+                confirmBeforeComplete = prefs.getBoolean("pref_confirm_before_complete", false),
                 requireManualCheckForDaily = prefs.getBoolean("pref_require_manual_check_for_daily", false)
             )
         }
@@ -178,6 +183,7 @@ data class AppPreferencesState(
                 .putString("pref_theme_mode", state.themeMode.id)
                 .putString("selected_palette", state.selectedPaletteId)
                 .putBoolean("pref_use_dynamic_color", state.useDynamicColor)
+                .putBoolean("pref_immersive_fullscreen", state.immersiveFullscreen)
                 .putBoolean("pref_compact_card_mode", state.compactCardMode)
                 .putBoolean("pref_show_countdown_banner", state.showCountdownBannerOnHome)
                 .putBoolean("pref_show_today_todo_card", state.showTodayTodoCardOnHome)
@@ -330,7 +336,7 @@ fun SettingsMenuSheet(
         (if (canExactAlarm) 1 else 0) +
         (if (isBatteryUnrestricted) 1 else 0)
     val allPermissionsReady = readyCount == 3
-    val isDynamicActive = preferences.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val isDynamicActive = preferences.useDynamicColor && DynamicWallpaperColorEngine.isSupported()
     val isCloudConnected = !cloudUserEmail.isNullOrBlank()
     val extendedColors = LocalExtendedColors.current
 
@@ -347,9 +353,12 @@ fun SettingsMenuSheet(
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = true,
-            dismissOnClickOutside = false
+            dismissOnClickOutside = false,
+            decorFitsSystemWindows = false
         )
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars(enabled = preferences.immersiveFullscreen)
+
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface
@@ -360,6 +369,11 @@ fun SettingsMenuSheet(
                 containerColor = MaterialTheme.colorScheme.surface,
                 topBar = {
                     TopAppBar(
+                        windowInsets = if (preferences.immersiveFullscreen) {
+                            androidx.compose.foundation.layout.WindowInsets.displayCutout
+                        } else {
+                            TopAppBarDefaults.windowInsets
+                        },
                         navigationIcon = {
                             IconButton(
                                 onClick = handleNavigateBack,
@@ -599,8 +613,16 @@ fun SettingsMenuSheet(
                                 onToggleDynamicColor = { enabled ->
                                     onUpdatePreferences(preferences.copy(useDynamicColor = enabled))
                                 },
+                                onToggleImmersiveFullscreen = { enabled ->
+                                    onUpdatePreferences(preferences.copy(immersiveFullscreen = enabled))
+                                },
                                 onSelectPalette = { palette ->
-                                    onUpdatePreferences(preferences.copy(selectedPaletteId = palette.id))
+                                    onUpdatePreferences(
+                                        preferences.copy(
+                                            selectedPaletteId = palette.id,
+                                            useDynamicColor = false
+                                        )
+                                    )
                                 },
                                 onOpenPalettePicker = { showPalettePicker = true },
                                 onToggleCompactCard = { compact ->
@@ -745,7 +767,12 @@ fun SettingsMenuSheet(
             isDarkMode = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
             useDynamicColor = preferences.useDynamicColor,
             onSelectPalette = { palette ->
-                onUpdatePreferences(preferences.copy(selectedPaletteId = palette.id))
+                onUpdatePreferences(
+                    preferences.copy(
+                        selectedPaletteId = palette.id,
+                        useDynamicColor = false
+                    )
+                )
             },
             onToggleDynamicColor = { enabled ->
                 onUpdatePreferences(preferences.copy(useDynamicColor = enabled))

@@ -110,6 +110,11 @@ import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.ChronoTypography
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.runtime.rememberUpdatedState
+import com.example.system.LocalImmersiveFullscreen
+import com.example.system.applyImmersiveSystemBars
+import com.example.ui.theme.ChronoNumeralFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalExtendedColors
 import com.example.ui.theme.LocalReducedMotion
@@ -179,18 +184,22 @@ fun ImmersiveFocusClockOverlay(
         onExit()
     }
 
-    // Keep screen awake & hide system bars cleanly while immersive mode is open
+    val keepBarsHiddenOnExit by rememberUpdatedState(LocalImmersiveFullscreen.current)
+
+    // Keep screen awake & hide system bars cleanly while immersive clock is open;
+    // on exit, strictly respect the global immersive fullscreen preference instead of forcing show().
     DisposableEffect(activity) {
         val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val controller = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        controller?.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller?.hide(WindowInsetsCompat.Type.systemBars())
+        if (window != null) {
+            applyImmersiveSystemBars(window, enabled = true)
+        }
 
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            controller?.show(WindowInsetsCompat.Type.systemBars())
+            if (window != null) {
+                applyImmersiveSystemBars(window, enabled = keepBarsHiddenOnExit)
+            }
             if (activity != null && !activity.isChangingConfigurations) {
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
@@ -381,45 +390,47 @@ fun ImmersiveFocusClockOverlay(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .displayCutoutPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             contentAlignment = Alignment.Center
         ) {
             val wideLayout = maxWidth > maxHeight
             val density = LocalDensity.current
-            val tileGap = if (wideLayout) 18.dp else 10.dp
-            val colonReserveWidth = if (wideLayout) 18.dp else 12.dp
+            val tileGap = if (wideLayout) 18.dp else 12.dp
+            val colonReserveWidth = if (wideLayout) 18.dp else 14.dp
 
-            val tileWidth: Dp = when {
-                wideLayout && showHours -> ((maxWidth - colonReserveWidth * 2 - tileGap * 4) / 3f)
-                    .coerceIn(132.dp, 210.dp)
-                wideLayout -> ((maxWidth - colonReserveWidth - tileGap * 2) / 2f)
-                    .coerceIn(188.dp, 272.dp)
-                showHours -> ((maxWidth - colonReserveWidth * 2 - tileGap * 4) / 3f)
-                    .coerceIn(96.dp, 136.dp)
-                else -> ((maxWidth - colonReserveWidth - tileGap * 2) / 2f)
-                    .coerceIn(150.dp, 202.dp)
-            }
-
-            val maxAllowedHeight = if (wideLayout) {
-                (maxHeight - 134.dp).coerceIn(136.dp, 256.dp)
+            // Landscape keeps crisp horizontal split-flap tiles; Portrait stacks bold oversized vertical cards
+            val portraitAvailableHeight = (maxHeight - 196.dp).coerceAtLeast(240.dp)
+            val tileHeight: Dp
+            val tileWidth: Dp
+            if (wideLayout) {
+                val computedWidth = if (showHours) {
+                    ((maxWidth - colonReserveWidth * 2 - tileGap * 4) / 3f).coerceIn(132.dp, 210.dp)
+                } else {
+                    ((maxWidth - colonReserveWidth - tileGap * 2) / 2f).coerceIn(188.dp, 272.dp)
+                }
+                val maxAllowedHeight = (maxHeight - 134.dp).coerceIn(136.dp, 256.dp)
+                tileWidth = computedWidth
+                tileHeight = (computedWidth * if (showHours) 1.04f else 1.02f).coerceAtMost(maxAllowedHeight)
+            } else if (showHours) {
+                val perTileH = ((portraitAvailableHeight - 36.dp) / 3f).coerceIn(112.dp, 184.dp)
+                val perTileW = minOf(maxWidth * 0.74f, perTileH * 1.38f).coerceIn(172.dp, 286.dp)
+                tileHeight = perTileH
+                tileWidth = perTileW
             } else {
-                (maxHeight * 0.38f).coerceIn(176.dp, 248.dp)
+                val perTileH = ((portraitAvailableHeight - 28.dp) / 2f).coerceIn(168.dp, 268.dp)
+                val perTileW = minOf(maxWidth * 0.80f, perTileH * 1.24f).coerceIn(212.dp, 320.dp)
+                tileHeight = perTileH
+                tileWidth = perTileW
             }
 
-            val tileHeight: Dp = when {
-                wideLayout && showHours -> (tileWidth * 1.04f).coerceAtMost(maxAllowedHeight)
-                wideLayout -> (tileWidth * 1.02f).coerceAtMost(maxAllowedHeight)
-                showHours -> (tileWidth * 1.18f).coerceAtMost(maxAllowedHeight)
-                else -> (tileWidth * 1.16f).coerceAtMost(maxAllowedHeight)
-            }
-
-            // Tabular JetBrains Mono proportion calibrated cleanly to card width & height
+            // Tabular open-zero geometric numeral proportion calibrated cleanly to card width & height
             val digitFontSize: TextUnit = with(density) {
-                minOf(tileHeight.toPx() * 0.58f, tileWidth.toPx() * 0.60f).toSp()
+                minOf(tileHeight.toPx() * 0.62f, tileWidth.toPx() * 0.56f).toSp()
             }
 
-            val colonDotSize: Dp = if (wideLayout) 8.dp else 6.dp
-            val colonDotGap: Dp = if (wideLayout) 24.dp else 18.dp
+            val colonDotSize: Dp = if (wideLayout) 8.dp else 6.5.dp
+            val colonDotGap: Dp = if (wideLayout) 24.dp else 20.dp
 
             val hudTextAlpha by animateFloatAsState(
                 targetValue = if (showControls) 1f else 0f,
@@ -428,7 +439,7 @@ fun ImmersiveFocusClockOverlay(
             )
 
             Column(
-                modifier = Modifier.padding(bottom = if (wideLayout) 16.dp else 0.dp),
+                modifier = Modifier.padding(bottom = if (wideLayout) 16.dp else 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -459,16 +470,36 @@ fun ImmersiveFocusClockOverlay(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(if (wideLayout) 16.dp else 28.dp))
+                Spacer(modifier = Modifier.height(if (wideLayout) 16.dp else 20.dp))
 
-                // Hero 3D Mechanical Split-Flap Cards + Breathing Colon
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(tileGap)
-                ) {
-                    if (showHours) {
+                // Hero 3D Mechanical Split-Flap Cards: Side-by-Side in Landscape, Oversized Vertical Stack in Portrait
+                if (wideLayout) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(tileGap)
+                    ) {
+                        if (showHours) {
+                            FlipCard(
+                                value = hoursText,
+                                width = tileWidth,
+                                height = tileHeight,
+                                fontSize = digitFontSize,
+                                textColor = animatedDigitInk,
+                                palette = targetPalette,
+                                hapticTickEnabled = hapticTickEnabled,
+                                reducedMotion = reducedMotion,
+                                testTag = "flip_tile_hours"
+                            )
+                            SoftBreathingColon(
+                                dotSize = colonDotSize,
+                                dotGap = colonDotGap,
+                                color = animatedDigitInk,
+                                alphaProvider = { pulsingColonAlpha }
+                            )
+                        }
+
                         FlipCard(
-                            value = hoursText,
+                            value = minutesText,
                             width = tileWidth,
                             height = tileHeight,
                             fontSize = digitFontSize,
@@ -476,63 +507,105 @@ fun ImmersiveFocusClockOverlay(
                             palette = targetPalette,
                             hapticTickEnabled = hapticTickEnabled,
                             reducedMotion = reducedMotion,
-                            testTag = "flip_tile_hours"
+                            testTag = "flip_tile_minutes"
                         )
+
                         SoftBreathingColon(
                             dotSize = colonDotSize,
                             dotGap = colonDotGap,
                             color = animatedDigitInk,
                             alphaProvider = { pulsingColonAlpha }
                         )
+
+                        FlipCard(
+                            value = secondsText,
+                            width = tileWidth,
+                            height = tileHeight,
+                            fontSize = digitFontSize,
+                            textColor = animatedDigitInk,
+                            palette = targetPalette,
+                            hapticTickEnabled = hapticTickEnabled,
+                            reducedMotion = reducedMotion,
+                            testTag = "flip_tile_seconds"
+                        )
                     }
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (showHours) {
+                            FlipCard(
+                                value = hoursText,
+                                width = tileWidth,
+                                height = tileHeight,
+                                fontSize = digitFontSize,
+                                textColor = animatedDigitInk,
+                                palette = targetPalette,
+                                hapticTickEnabled = hapticTickEnabled,
+                                reducedMotion = reducedMotion,
+                                testTag = "flip_tile_hours"
+                            )
+                            HorizontalBreathingDots(
+                                dotSize = colonDotSize,
+                                dotGap = colonDotGap,
+                                color = animatedDigitInk,
+                                alphaProvider = { pulsingColonAlpha }
+                            )
+                        }
 
-                    FlipCard(
-                        value = minutesText,
-                        width = tileWidth,
-                        height = tileHeight,
-                        fontSize = digitFontSize,
-                        textColor = animatedDigitInk,
-                        palette = targetPalette,
-                        hapticTickEnabled = hapticTickEnabled,
-                        reducedMotion = reducedMotion,
-                        testTag = "flip_tile_minutes"
-                    )
+                        FlipCard(
+                            value = minutesText,
+                            width = tileWidth,
+                            height = tileHeight,
+                            fontSize = digitFontSize,
+                            textColor = animatedDigitInk,
+                            palette = targetPalette,
+                            hapticTickEnabled = hapticTickEnabled,
+                            reducedMotion = reducedMotion,
+                            testTag = "flip_tile_minutes"
+                        )
 
-                    SoftBreathingColon(
-                        dotSize = colonDotSize,
-                        dotGap = colonDotGap,
-                        color = animatedDigitInk,
-                        alphaProvider = { pulsingColonAlpha }
-                    )
+                        HorizontalBreathingDots(
+                            dotSize = colonDotSize,
+                            dotGap = colonDotGap,
+                            color = animatedDigitInk,
+                            alphaProvider = { pulsingColonAlpha }
+                        )
 
-                    FlipCard(
-                        value = secondsText,
-                        width = tileWidth,
-                        height = tileHeight,
-                        fontSize = digitFontSize,
-                        textColor = animatedDigitInk,
-                        palette = targetPalette,
-                        hapticTickEnabled = hapticTickEnabled,
-                        reducedMotion = reducedMotion,
-                        testTag = "flip_tile_seconds"
-                    )
+                        FlipCard(
+                            value = secondsText,
+                            width = tileWidth,
+                            height = tileHeight,
+                            fontSize = digitFontSize,
+                            textColor = animatedDigitInk,
+                            palette = targetPalette,
+                            hapticTickEnabled = hapticTickEnabled,
+                            reducedMotion = reducedMotion,
+                            testTag = "flip_tile_seconds"
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(if (wideLayout) 18.dp else 28.dp))
+                Spacer(modifier = Modifier.height(if (wideLayout) 18.dp else 22.dp))
 
                 // Ultra-thin Hairline Session Progress Gauge + Cycle Dots
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val totalClockWidth = if (showHours) {
-                        tileWidth * 3 + tileGap * 4 + colonReserveWidth * 2
+                    val totalClockWidth = if (wideLayout) {
+                        if (showHours) {
+                            tileWidth * 3 + tileGap * 4 + colonReserveWidth * 2
+                        } else {
+                            tileWidth * 2 + tileGap * 2 + colonReserveWidth
+                        }
                     } else {
-                        tileWidth * 2 + tileGap * 2 + colonReserveWidth
+                        tileWidth
                     }
                     Box(
                         modifier = Modifier
-                            .width((totalClockWidth * 0.56f).coerceIn(120.dp, 260.dp))
+                            .width((totalClockWidth * if (wideLayout) 0.56f else 0.72f).coerceIn(140.dp, 260.dp))
                             .height(2.5.dp)
                             .clip(CircleShape)
                             .background(animatedDigitInk.copy(alpha = 0.10f))
@@ -573,7 +646,7 @@ fun ImmersiveFocusClockOverlay(
                 }
 
                 if (!wideLayout) {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     val boundTitle = engineState.boundMemo?.title
                     Text(
                         text = boundTitle.orEmpty(),
@@ -594,7 +667,7 @@ fun ImmersiveFocusClockOverlay(
             exit = fadeOut(tween(CampusMotion.duration(220, reducedMotion))),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .statusBarsPadding()
+                .displayCutoutPadding()
                 .padding(16.dp)
         ) {
             Surface(
@@ -812,11 +885,11 @@ private fun FlipCard(
     }
     val digitTextStyle = remember(fontSize, textColor) {
         TextStyle(
-            fontFamily = JetBrainsMonoFontFamily,
+            fontFamily = ChronoNumeralFontFamily,
             fontSize = fontSize,
             fontWeight = FontWeight.Bold,
-            fontFeatureSettings = "tnum",
-            letterSpacing = (-2.2).sp,
+            fontFeatureSettings = "tnum 1, zero 0",
+            letterSpacing = (-2.0).sp,
             color = textColor,
             textAlign = TextAlign.Center,
             platformStyle = PlatformTextStyle(includeFontPadding = false)
@@ -1045,6 +1118,35 @@ private fun FullSizeClippedHalfCard(
             style = textStyle,
             maxLines = 1,
             softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun HorizontalBreathingDots(
+    dotSize: Dp,
+    dotGap: Dp,
+    color: Color,
+    alphaProvider: () -> Float
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(dotGap),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(vertical = 2.dp)
+            .graphicsLayer { alpha = alphaProvider() }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(dotSize)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Box(
+            modifier = Modifier
+                .size(dotSize)
+                .clip(CircleShape)
+                .background(color)
         )
     }
 }

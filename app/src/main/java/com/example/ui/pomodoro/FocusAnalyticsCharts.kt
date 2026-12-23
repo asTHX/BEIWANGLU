@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -182,46 +184,70 @@ fun FocusActivityHeatmapCard(
                 }
             }
 
-            // 4 x 7 architectural grid
-            val rows = remember(days) { days.chunked(7) }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                rows.forEach { weekRow ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        weekRow.forEach { cell ->
-                            val fill = heatColor(cell.minutes)
-                            val cellShape = RoundedCornerShape(8.dp)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1.35f)
-                                    .clip(cellShape)
-                                    .background(fill)
-                                    .border(
-                                        width = when {
-                                            cell.isSelected -> 1.6.dp
-                                            cell.isToday -> 1.1.dp
-                                            else -> 0.6.dp
-                                        },
-                                        color = when {
-                                            cell.isSelected -> MaterialTheme.colorScheme.onSurface
-                                            cell.isToday -> primaryColor
-                                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
-                                        },
-                                        shape = cellShape
-                                    )
-                                    .clickable(role = Role.Button) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectDay(cell.dayStartMillis)
-                                    }
-                            )
-                        }
-                        repeat((7 - weekRow.size).coerceAtLeast(0)) {
-                            Spacer(modifier = Modifier.weight(1f))
+            // 4 x 7 architectural grid rendered on a single GPU Canvas (1 node instead of 28+ Boxes)
+            val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+            val subtleBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+            val legendShape = remember { RoundedCornerShape(3.dp) }
+            val rowCount = ((days.size + 6) / 7).coerceAtLeast(1)
+
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height((rowCount * 36 + (rowCount - 1) * 6).dp)
+                    .pointerInput(days) {
+                        detectTapGestures { offset ->
+                            val gapPx = 6.dp.toPx()
+                            val cellW = (size.width - gapPx * 6f) / 7f
+                            val cellH = (size.height - gapPx * (rowCount - 1)) / rowCount
+                            if (cellW > 0f && cellH > 0f) {
+                                val col = (offset.x / (cellW + gapPx)).toInt().coerceIn(0, 6)
+                                val row = (offset.y / (cellH + gapPx)).toInt().coerceIn(0, rowCount - 1)
+                                val idx = row * 7 + col
+                                if (idx in days.indices) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectDay(days[idx].dayStartMillis)
+                                }
+                            }
                         }
                     }
+            ) {
+                val gapPx = 6.dp.toPx()
+                val cellW = ((size.width - gapPx * 6f) / 7f).coerceAtLeast(1f)
+                val cellH = ((size.height - gapPx * (rowCount - 1)) / rowCount).coerceAtLeast(1f)
+                val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+                val selectedStroke = Stroke(width = 1.6.dp.toPx())
+                val todayStroke = Stroke(width = 1.1.dp.toPx())
+                val normalStroke = Stroke(width = 0.6.dp.toPx())
+
+                days.forEachIndexed { idx, cell ->
+                    val row = idx / 7
+                    val col = idx % 7
+                    val left = col * (cellW + gapPx)
+                    val top = row * (cellH + gapPx)
+                    val topLeft = Offset(left, top)
+                    val cellSize = Size(cellW, cellH)
+
+                    drawRoundRect(
+                        color = heatColor(cell.minutes),
+                        topLeft = topLeft,
+                        size = cellSize,
+                        cornerRadius = corner
+                    )
+                    drawRoundRect(
+                        color = when {
+                            cell.isSelected -> onSurfaceColor
+                            cell.isToday -> primaryColor
+                            else -> subtleBorderColor
+                        },
+                        topLeft = topLeft,
+                        size = cellSize,
+                        cornerRadius = corner,
+                        style = when {
+                            cell.isSelected -> selectedStroke
+                            cell.isToday -> todayStroke
+                            else -> normalStroke
+                        }
+                    )
                 }
             }
 
@@ -249,12 +275,12 @@ fun FocusActivityHeatmapCard(
                         Box(
                             modifier = Modifier
                                 .size(11.dp)
-                                .clip(RoundedCornerShape(3.dp))
+                                .clip(legendShape)
                                 .background(heatColor(sample))
                                 .border(
                                     width = 0.6.dp,
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                    shape = RoundedCornerShape(3.dp)
+                                    shape = legendShape
                                 )
                         )
                     }
@@ -289,10 +315,10 @@ fun Last7DaysBarChartCard(
     val placeholderBarColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
     val reducedMotion = LocalReducedMotion.current
     val dataSignature = remember(buckets) { buckets.map { it.minutes } }
-    val revealProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val revealProgress = remember { Animatable(if (reducedMotion || total7Days <= 0) 1f else 0f) }
 
-    LaunchedEffect(dataSignature, reducedMotion) {
-        if (reducedMotion) {
+    LaunchedEffect(dataSignature, reducedMotion, total7Days) {
+        if (reducedMotion || total7Days <= 0) {
             revealProgress.snapTo(1f)
         } else {
             revealProgress.snapTo(0f)
@@ -407,6 +433,19 @@ fun Last7DaysBarChartCard(
                     }
                 }
 
+                val barDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+                val selectedBarBrush = remember(primaryColor, tertiaryColor) {
+                    Brush.verticalGradient(listOf(primaryColor, tertiaryColor))
+                }
+                val normalBarBrush = remember(primaryColor) {
+                    Brush.verticalGradient(
+                        listOf(
+                            primaryColor.copy(alpha = 0.68f),
+                            primaryColor.copy(alpha = 0.34f)
+                        )
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -415,7 +454,6 @@ fun Last7DaysBarChartCard(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val topPad = 4.dp.toPx()
                         val chartHeight = (size.height - topPad - 4.dp.toPx()).coerceAtLeast(1f)
-                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
 
                         listOf(0f, 0.5f, 1f).forEach { fraction ->
                             val y = topPad + chartHeight * fraction
@@ -424,7 +462,7 @@ fun Last7DaysBarChartCard(
                                 start = Offset(0f, y),
                                 end = Offset(size.width, y),
                                 strokeWidth = 1.dp.toPx(),
-                                pathEffect = if (fraction < 1f) dashEffect else null
+                                pathEffect = if (fraction < 1f) barDashEffect else null
                             )
                         }
 
@@ -446,19 +484,9 @@ fun Last7DaysBarChartCard(
                                     val barHeight = (chartHeight * heightRatio * localP).coerceAtLeast(2.dp.toPx() * localP)
                                     val top = topPad + (chartHeight - barHeight)
 
-                                    val barBrush = if (bucket.isSelected) {
-                                        Brush.verticalGradient(listOf(primaryColor, tertiaryColor))
-                                    } else {
-                                        Brush.verticalGradient(
-                                            listOf(
-                                                primaryColor.copy(alpha = 0.68f),
-                                                primaryColor.copy(alpha = 0.34f)
-                                            )
-                                        )
-                                    }
                                     if (barHeight > 0.5f) {
                                         drawRoundRect(
-                                            brush = barBrush,
+                                            brush = if (bucket.isSelected) selectedBarBrush else normalBarBrush,
                                             topLeft = Offset(left, top),
                                             size = Size(barWidth, barHeight),
                                             cornerRadius = cornerRadius
@@ -561,10 +589,10 @@ fun CategoryDonutChartCard(
     val emptyDashColor = MaterialTheme.colorScheme.outlineVariant
     val reducedMotion = LocalReducedMotion.current
     val donutSignature = remember(slices, periodLabel) { periodLabel to slices.map { it.minutes } }
-    val sweepProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val sweepProgress = remember { Animatable(if (reducedMotion || totalMinutes <= 0 || slices.isEmpty()) 1f else 0f) }
 
-    LaunchedEffect(donutSignature, reducedMotion) {
-        if (reducedMotion) {
+    LaunchedEffect(donutSignature, reducedMotion, totalMinutes) {
+        if (reducedMotion || totalMinutes <= 0 || slices.isEmpty()) {
             sweepProgress.snapTo(1f)
         } else {
             sweepProgress.snapTo(0f)
@@ -635,6 +663,7 @@ fun CategoryDonutChartCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
+                    val emptyDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f) }
                     Box(
                         modifier = Modifier.size(92.dp),
                         contentAlignment = Alignment.Center
@@ -652,7 +681,7 @@ fun CategoryDonutChartCard(
                                 size = Size(diameter, diameter),
                                 style = Stroke(
                                     width = strokeW,
-                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                                    pathEffect = emptyDashEffect
                                 )
                             )
                         }
@@ -820,10 +849,11 @@ fun HourlyEfficiencyChartCard(
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)
     val reducedMotion = LocalReducedMotion.current
     val slotsSignature = remember(slots) { slots.map { it.minutes } }
-    val hourlyProgress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val hasHourlyData = peakSlot != null
+    val hourlyProgress = remember { Animatable(if (reducedMotion || !hasHourlyData) 1f else 0f) }
 
-    LaunchedEffect(slotsSignature, reducedMotion) {
-        if (reducedMotion) {
+    LaunchedEffect(slotsSignature, reducedMotion, hasHourlyData) {
+        if (reducedMotion || !hasHourlyData) {
             hourlyProgress.snapTo(1f)
         } else {
             hourlyProgress.snapTo(0f)
@@ -899,6 +929,10 @@ fun HourlyEfficiencyChartCard(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            val hourlyDash = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f) }
+            val linePath = remember { Path() }
+            val fillPath = remember { Path() }
+
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -907,7 +941,6 @@ fun HourlyEfficiencyChartCard(
                 val topPad = 12.dp.toPx()
                 val bottomPad = 6.dp.toPx()
                 val plotHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-                val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
 
                 listOf(0f, 0.5f, 1f).forEach { frac ->
                     val y = topPad + plotHeight * frac
@@ -916,14 +949,14 @@ fun HourlyEfficiencyChartCard(
                         start = Offset(0f, y),
                         end = Offset(size.width, y),
                         strokeWidth = 1.dp.toPx(),
-                        pathEffect = if (frac < 1f) dash else null
+                        pathEffect = if (frac < 1f) hourlyDash else null
                     )
                 }
 
                 if (slots.isNotEmpty()) {
                     val slotW = size.width / slots.size
                     val barW = (slotW * 0.38f).coerceIn(10.dp.toPx(), 20.dp.toPx())
-                    val points = mutableListOf<Offset>()
+                    val points = ArrayList<Offset>(slots.size)
                     val p = hourlyProgress.value
 
                     slots.forEachIndexed { idx, slot ->
@@ -944,22 +977,21 @@ fun HourlyEfficiencyChartCard(
                         }
                     }
 
-                    if (points.size >= 2 && slots.any { it.minutes > 0 } && p > 0.02f) {
-                        val linePath = Path().apply {
-                            moveTo(points.first().x, points.first().y)
-                            for (i in 1 until points.size) {
-                                val prev = points[i - 1]
-                                val curr = points[i]
-                                val ctrlX = (prev.x + curr.x) / 2f
-                                cubicTo(ctrlX, prev.y, ctrlX, curr.y, curr.x, curr.y)
-                            }
+                    if (points.size >= 2 && hasHourlyData && p > 0.02f) {
+                        linePath.reset()
+                        linePath.moveTo(points.first().x, points.first().y)
+                        for (i in 1 until points.size) {
+                            val prev = points[i - 1]
+                            val curr = points[i]
+                            val ctrlX = (prev.x + curr.x) / 2f
+                            linePath.cubicTo(ctrlX, prev.y, ctrlX, curr.y, curr.x, curr.y)
                         }
-                        val fillPath = Path().apply {
-                            addPath(linePath)
-                            lineTo(points.last().x, topPad + plotHeight)
-                            lineTo(points.first().x, topPad + plotHeight)
-                            close()
-                        }
+                        fillPath.reset()
+                        fillPath.addPath(linePath)
+                        fillPath.lineTo(points.last().x, topPad + plotHeight)
+                        fillPath.lineTo(points.first().x, topPad + plotHeight)
+                        fillPath.close()
+
                         drawPath(
                             path = fillPath,
                             brush = Brush.verticalGradient(

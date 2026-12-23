@@ -33,7 +33,7 @@ import androidx.compose.material.icons.filled.AccessAlarm
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreTime
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Timer
@@ -543,7 +543,7 @@ internal fun TodayMinimalistHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = CampusSpacing.xs)
+            .padding(top = 2.dp)
             .testTag("today_todo_card"),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -560,7 +560,11 @@ internal fun TodayMinimalistHeader(
                 )
                 Text(
                     text = "今日聚焦",
-                    style = EmphasizedTypography.headlineSmall,
+                    style = EmphasizedTypography.headlineMedium.copy(
+                        fontSize = 28.sp,
+                        lineHeight = 34.sp,
+                        letterSpacing = (-0.5).sp
+                    ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -611,9 +615,9 @@ internal fun TodayMinimalistHeader(
                         },
                         shape = MaterialTheme.shapes.medium,
                         border = if (isItemOverdue) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f))
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.32f))
                         } else {
-                            CampusDepth.hairlineBorder()
+                            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
                         },
                         shadowElevation = CampusDepth.cardShadowElevation(!memo.isCompleted),
                         tonalElevation = 0.dp,
@@ -717,20 +721,15 @@ internal fun MinimalistFilterBar(
     onToggleBatchMode: () -> Unit
 ) {
     var statusMenuExpanded by remember { mutableStateOf(false) }
-
-    val compactStatusLabel = when (statusFilter) {
-        TaskStatusFilter.PENDING -> "待办"
-        TaskStatusFilter.ALL -> "全部"
-        TaskStatusFilter.COMPLETED -> "已完成"
-    }
+    val hasActiveFilterOrMode = statusFilter != TaskStatusFilter.PENDING || groupByProject || isBatchMode
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Left: Sculptural pill category strip with hairline rims & 48.dp touch targets
+            // Left: Soft tonal category strip (no cluttered thin borders on unselected pills)
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -763,8 +762,7 @@ internal fun MinimalistFilterBar(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = CampusDepth.hairlineBorder(),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -779,85 +777,48 @@ internal fun MinimalistFilterBar(
                 }
             }
 
-            // Right: Optional project fold pill + tabular Status Dropdown trigger
-            if (hasProjectGroups) {
-                Surface(
-                    shape = CampusShapeTokens.pill,
-                    color = if (groupByProject) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    border = if (groupByProject) {
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
-                    } else {
-                        CampusDepth.hairlineBorder()
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CampusShapeTokens.pill)
-                        .clickable(role = Role.Button, onClick = onToggleGroupByProject)
-                        .testTag("toggle_project_fold_chip")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Timeline,
-                            contentDescription = "按项目折叠展示",
-                            tint = if (groupByProject) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = "项目",
-                            style = EmphasizedTypography.labelMedium,
-                            color = if (groupByProject) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-
+            // Right: Minimal filter/status icon button (replaces redundant "全部 · 0 v" text pill)
             Box {
-                Surface(
-                    shape = CampusShapeTokens.pill,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = CampusDepth.hairlineBorder(),
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CampusShapeTokens.pill)
-                        .clickable(role = Role.Button) { statusMenuExpanded = true }
-                        .testTag("status_filter_switcher")
+                IconButton(
+                    onClick = { statusMenuExpanded = true },
+                    modifier = Modifier.testTag("status_filter_switcher")
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (hasActiveFilterOrMode) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+                        },
+                        border = if (hasActiveFilterOrMode) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Text(
-                            text = "$compactStatusLabel · $filteredCount",
-                            style = ChronoTypography.telemetryPill,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "切换任务状态筛选",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.FilterList,
+                                contentDescription = "筛选与列表操作",
+                                tint = if (hasActiveFilterOrMode) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (hasActiveFilterOrMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 6.dp, end = 6.dp)
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -965,7 +926,7 @@ private fun AtelierCategoryFilterPill(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
-            CampusDepth.editorialCardContainer()
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.68f)
         },
         animationSpec = CampusMotion.effectsFast(),
         label = "cat_pill_bg_$label"
@@ -984,7 +945,7 @@ private fun AtelierCategoryFilterPill(
         shape = CampusShapeTokens.pill,
         color = bgColor,
         contentColor = fgColor,
-        border = if (selected) null else CampusDepth.hairlineBorder(),
+        border = null,
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .clip(CampusShapeTokens.pill)

@@ -3,14 +3,11 @@ package com.example.ui.theme
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,7 +23,8 @@ import androidx.core.view.WindowCompat
 
 /**
  * Authoritative Material Design 3 Theme Entry Point (03-Android-Compose/material-theme.md):
- * - Supports Android 12+ Dynamic Color (`dynamicColor = true`) with full static brand palette fallback.
+ * - Supports live Wallpaper Dynamic Color (Android 8.1+ via WallpaperManager.getWallpaperColors
+ *   with Android 12+ Material You Monet fallback) and 6 curated Paper-Ink static palettes.
  * - Provides complete [CampusShapes], CJK-calibrated [Typography], [LocalSpacing],
  *   [LocalExtendedColors], and [LocalReducedMotion].
  * - Syncs edge-to-edge status & navigation bar light/dark icon contrast via WindowInsetsController.
@@ -40,12 +38,19 @@ fun MyApplicationTheme(
 ) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
+    val dynamicSnapshot = rememberDynamicWallpaperSnapshot(enabled = dynamicColor)
 
-    val targetScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val targetScheme = remember(dynamicColor, darkTheme, palette, dynamicSnapshot) {
+        if (dynamicColor && DynamicWallpaperColorEngine.isSupported()) {
+            DynamicWallpaperColorEngine.resolveColorScheme(
+                context = context,
+                snapshot = dynamicSnapshot,
+                darkTheme = darkTheme,
+                fallbackPalette = palette
+            )
+        } else {
+            palette.colorScheme(darkTheme)
         }
-        else -> palette.colorScheme(darkTheme)
     }
 
     val animatedScheme = animateColorSchemeSingleDriver(
@@ -79,21 +84,34 @@ fun MyApplicationTheme(
     }
 }
 
+private fun colorSchemeKey(scheme: ColorScheme): List<ULong> = listOf(
+    scheme.primary.value,
+    scheme.primaryContainer.value,
+    scheme.secondary.value,
+    scheme.tertiary.value,
+    scheme.surface.value,
+    scheme.surfaceContainerLow.value,
+    scheme.onSurface.value
+)
+
 /**
  * Single-driver ColorScheme transition replacing concurrent per-token animators.
- * Zero idle animation overhead; snaps immediately on initial composition or reduced-motion mode.
+ * Compares color token values (not ColorScheme reference identity) so theme updates fire once
+ * cleanly without spurious restarts on recomposition.
  */
 @Composable
 private fun animateColorSchemeSingleDriver(
     target: ColorScheme,
     reducedMotion: Boolean
 ): ColorScheme {
+    val targetKey = remember(target) { colorSchemeKey(target) }
     var fromScheme by remember { mutableStateOf(target) }
     var activeTarget by remember { mutableStateOf(target) }
+    var activeKey by remember { mutableStateOf(targetKey) }
     val progress = remember { Animatable(1f) }
 
-    LaunchedEffect(target, reducedMotion) {
-        if (target == activeTarget) return@LaunchedEffect
+    LaunchedEffect(targetKey, reducedMotion) {
+        if (targetKey == activeKey) return@LaunchedEffect
         val currentRendered = if (progress.value >= 0.999f) {
             activeTarget
         } else {
@@ -101,6 +119,7 @@ private fun animateColorSchemeSingleDriver(
         }
         fromScheme = currentRendered
         activeTarget = target
+        activeKey = targetKey
         if (reducedMotion) {
             progress.snapTo(1f)
         } else {
@@ -116,7 +135,7 @@ private fun animateColorSchemeSingleDriver(
     }
 
     val fraction = progress.value
-    return if (fraction >= 0.999f || fromScheme == activeTarget) {
+    return if (fraction >= 0.999f || colorSchemeKey(fromScheme) == activeKey) {
         activeTarget
     } else {
         lerpColorScheme(fromScheme, activeTarget, fraction)

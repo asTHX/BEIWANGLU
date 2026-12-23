@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -91,10 +92,12 @@ import com.example.data.model.RichStyleSpan
 import com.example.data.model.RichStyleType
 import com.example.data.model.RichTextSerializer
 import com.example.system.CampusAcademicHelper
+import com.example.system.LocalImmersiveFullscreen
 import com.example.system.MemoAlarmScheduler
 import com.example.system.MemoTimeEngine
 import com.example.system.ParsedCampusNotice
 import com.example.system.SmartDdlReminderConfig
+import com.example.system.SyncDialogImmersiveSystemBars
 import com.example.ui.components.AtelierTag
 import com.example.ui.components.FullscreenImageViewerDialog
 import com.example.ui.components.MinimalistToggleSwitch
@@ -527,6 +530,8 @@ fun RichTextMemoEditorSheet(
         onDismiss()
     }
 
+    val immersiveFullscreen = LocalImmersiveFullscreen.current
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -536,6 +541,7 @@ fun RichTextMemoEditorSheet(
             dismissOnClickOutside = false
         )
     ) {
+        SyncDialogImmersiveSystemBars(enabled = immersiveFullscreen)
         BackHandler(onBack = onDismiss)
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -547,8 +553,14 @@ fun RichTextMemoEditorSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
-                        .atelierHorizonGlow(intensity = 0.75f)
-                        .statusBarsPadding()
+                        .atelierHorizonGlow(intensity = 0.75f, fadeToBottom = true)
+                        .then(
+                            if (immersiveFullscreen) {
+                                Modifier.displayCutoutPadding()
+                            } else {
+                                Modifier.statusBarsPadding()
+                            }
+                        )
                 ) {
                     Row(
                         modifier = Modifier
@@ -950,7 +962,7 @@ fun RichTextMemoEditorSheet(
                     }
 
                     // 3. Chrono Schedule & Deadline Card
-                    EditorGroupCard(eyebrow = "SCHEDULE · 时序与截止") {
+                    EditorGroupCard(eyebrow = "SCHEDULE · 时间安排") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             Row(
                                 modifier = Modifier
@@ -1199,7 +1211,7 @@ fun RichTextMemoEditorSheet(
                     }
 
                     // 4. DDL Gradient Reminder Studio Card
-                    EditorGroupCard(eyebrow = "DDL GUARDIAN · 多级提醒") {
+                    EditorGroupCard(eyebrow = "DDL GUARDIAN · 提醒方式") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             val baseReminderLabel = REMINDER_OFFSETS.firstOrNull {
                                 it.first == reminderOffsetMinutes
@@ -1359,7 +1371,7 @@ fun RichTextMemoEditorSheet(
                     }
 
                     // 5. Repeat, Priority & Location Card
-                    EditorGroupCard(eyebrow = "METADATA · 属性与地点") {
+                    EditorGroupCard(eyebrow = "ATTRIBUTES · 标签属性") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             if (hasDeadline) {
                                 Row(

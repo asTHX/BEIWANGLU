@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -134,8 +135,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.system.DDLNotificationHelper
+import com.example.system.LocalImmersiveFullscreen
 import com.example.system.PomodoroForegroundService
 import com.example.system.WeChatBannerMessage
+import com.example.system.applyImmersiveSystemBars
 import com.example.system.configureAppCheck
 import com.example.ui.assistant.KeepAliveAndAiScreen
 import com.example.ui.calendar.CalendarScreen
@@ -187,12 +190,26 @@ enum class MainNavTab(val label: String) {
 
 class MainActivity : ComponentActivity() {
     private val openPomodoroTabTrigger = mutableIntStateOf(0)
+    @Volatile
+    private var immersiveFullscreenEnabled: Boolean = false
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, false)) {
             openPomodoroTabTrigger.intValue += 1
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyImmersiveSystemBars(window, immersiveFullscreenEnabled)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applyImmersiveSystemBars(window, immersiveFullscreenEnabled)
         }
     }
 
@@ -210,6 +227,9 @@ class MainActivity : ComponentActivity() {
 
         val themePrefs = getSharedPreferences("campus_ddl_theme_prefs", Context.MODE_PRIVATE)
         val initialPrefs = AppPreferencesState.load(themePrefs)
+        immersiveFullscreenEnabled = initialPrefs.immersiveFullscreen
+        applyImmersiveSystemBars(window, immersiveFullscreenEnabled)
+
         com.example.system.MemoTimeEngine.requireManualCheckForDaily = initialPrefs.requireManualCheckForDaily
         val openWidgetQuickAdd = intent?.getBooleanExtra(DDLAppWidgetProvider.EXTRA_WIDGET_QUICK_ADD, false) == true
         if (intent?.getBooleanExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, false) == true) {
@@ -226,36 +246,45 @@ class MainActivity : ComponentActivity() {
             }
             val currentPalette = CampusPalette.fromId(appPrefs.selectedPaletteId)
 
-            MyApplicationTheme(
-                darkTheme = isDarkMode,
-                palette = currentPalette,
-                dynamicColor = appPrefs.useDynamicColor
-            ) {
-                AppRoot(
-                    isDarkMode = isDarkMode,
-                    currentPalette = currentPalette,
-                    appPreferences = appPrefs,
-                    openWidgetQuickAddInitially = openWidgetQuickAdd,
-                    openPomodoroTabTrigger = openPomodoroTabTrigger.intValue,
-                    onUpdateAppPreferences = { updated ->
-                        appPrefs = updated
-                        AppPreferencesState.save(themePrefs, updated)
-                    },
-                    onToggleDarkMode = {
-                        val nextMode = if (isDarkMode) ThemePreferenceMode.LIGHT else ThemePreferenceMode.DARK
-                        val updated = appPrefs.copy(themeMode = nextMode)
-                        appPrefs = updated
-                        AppPreferencesState.save(themePrefs, updated)
-                    },
-                    onSelectPalette = { newPalette ->
-                        val updated = appPrefs.copy(
-                            selectedPaletteId = newPalette.id,
-                            useDynamicColor = false
-                        )
-                        appPrefs = updated
-                        AppPreferencesState.save(themePrefs, updated)
-                    }
-                )
+            LaunchedEffect(appPrefs.immersiveFullscreen) {
+                immersiveFullscreenEnabled = appPrefs.immersiveFullscreen
+                applyImmersiveSystemBars(window, appPrefs.immersiveFullscreen)
+            }
+
+            CompositionLocalProvider(LocalImmersiveFullscreen provides appPrefs.immersiveFullscreen) {
+                MyApplicationTheme(
+                    darkTheme = isDarkMode,
+                    palette = currentPalette,
+                    dynamicColor = appPrefs.useDynamicColor
+                ) {
+                    AppRoot(
+                        isDarkMode = isDarkMode,
+                        currentPalette = currentPalette,
+                        appPreferences = appPrefs,
+                        openWidgetQuickAddInitially = openWidgetQuickAdd,
+                        openPomodoroTabTrigger = openPomodoroTabTrigger.intValue,
+                        onUpdateAppPreferences = { updated ->
+                            appPrefs = updated
+                            immersiveFullscreenEnabled = updated.immersiveFullscreen
+                            applyImmersiveSystemBars(window, updated.immersiveFullscreen)
+                            AppPreferencesState.save(themePrefs, updated)
+                        },
+                        onToggleDarkMode = {
+                            val nextMode = if (isDarkMode) ThemePreferenceMode.LIGHT else ThemePreferenceMode.DARK
+                            val updated = appPrefs.copy(themeMode = nextMode)
+                            appPrefs = updated
+                            AppPreferencesState.save(themePrefs, updated)
+                        },
+                        onSelectPalette = { newPalette ->
+                            val updated = appPrefs.copy(
+                                selectedPaletteId = newPalette.id,
+                                useDynamicColor = false
+                            )
+                            appPrefs = updated
+                            AppPreferencesState.save(themePrefs, updated)
+                        }
+                    )
+                }
             }
         }
     }
@@ -976,7 +1005,13 @@ fun AuthenticatedCampusDDLApp(
             ) + fadeOut(tween(com.example.ui.theme.CampusMotion.duration(com.example.ui.theme.CampusMotion.Micro, reducedMotionOverlay))),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .statusBarsPadding()
+                .then(
+                    if (appPreferences.immersiveFullscreen) {
+                        Modifier.displayCutoutPadding()
+                    } else {
+                        Modifier.statusBarsPadding()
+                    }
+                )
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             activeWeChatBanner?.let { banner ->

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MainNavTab
+import com.example.system.LocalImmersiveFullscreen
 import com.example.ui.components.ChronoBadge
 import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.atelierHorizonGlow
@@ -95,6 +97,8 @@ import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.ChronoTypography
 import com.example.ui.theme.EmphasizedTypography
 import com.example.ui.theme.LocalReducedMotion
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -154,10 +158,11 @@ fun AtelierEditorialHeader(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val immersiveFullscreen = LocalImmersiveFullscreen.current
     val showInlineSearch = currentTab == MainNavTab.HOME && isHomeSearchExpanded
 
-    val dateStamp = remember(currentTimeMillis) {
-        val formatter = SimpleDateFormat("MM.dd E", Locale.CHINA)
+    val shortMonthDay = remember(currentTimeMillis) {
+        val formatter = SimpleDateFormat("MM.dd", Locale.CHINA)
         formatter.format(Date(currentTimeMillis))
     }
 
@@ -165,8 +170,14 @@ fun AtelierEditorialHeader(
         modifier = modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .atelierHorizonGlow(intensity = 1f)
-            .statusBarsPadding()
+            .atelierHorizonGlow(intensity = 0.9f, fadeToBottom = true)
+            .then(
+                if (immersiveFullscreen) {
+                    Modifier.displayCutoutPadding()
+                } else {
+                    Modifier.statusBarsPadding()
+                }
+            )
     ) {
         AnimatedContent(
             targetState = showInlineSearch,
@@ -181,7 +192,7 @@ fun AtelierEditorialHeader(
             label = "atelier_header_mode",
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         ) { searching ->
             if (searching) {
                 Row(
@@ -279,14 +290,14 @@ fun AtelierEditorialHeader(
                         HeaderTelemetryEyebrow(
                             currentTab = currentTab,
                             currentAcademicWeekBadge = currentAcademicWeekBadge,
-                            dateStamp = dateStamp,
+                            shortMonthDay = shortMonthDay,
                             pomodoroViewModel = pomodoroViewModel,
                             onOpenWeekCalibrate = onOpenWeekCalibrate,
                             onJumpToPomodoro = onJumpToPomodoro
                         )
 
                         AnimatedContent(
-                            targetState = currentTab.atelierEditorialTitle(),
+                            targetState = currentTab,
                             transitionSpec = {
                                 if (reducedMotion) {
                                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
@@ -296,11 +307,25 @@ fun AtelierEditorialHeader(
                                 }
                             },
                             label = "atelier_header_title"
-                        ) { titleText ->
+                        ) { tab ->
+                            val isHomeMasthead = tab == MainNavTab.HOME
                             Text(
-                                text = titleText,
-                                style = EmphasizedTypography.headlineSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                text = tab.atelierEditorialTitle(),
+                                style = if (isHomeMasthead) {
+                                    MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 18.sp,
+                                        lineHeight = 24.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 0.2.sp
+                                    )
+                                } else {
+                                    EmphasizedTypography.headlineSmall
+                                },
+                                color = if (isHomeMasthead) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -308,16 +333,21 @@ fun AtelierEditorialHeader(
                         }
                     }
 
-                    // Sculpted Action Pill Cluster (48.dp IconButtons inside a hairline-rimmed capsule)
+                    // Sculpted Action Pill Cluster (soft tonal surface, zero inner seams, 48.dp touch targets)
                     Surface(
                         shape = CampusShapeTokens.actionCluster,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = CampusDepth.hairlineBorder(),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                        border = BorderStroke(
+                            width = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
+                        ),
                         tonalElevation = 0.dp
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.animateContentSize(CampusMotion.dockMorphSpring())
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .animateContentSize(CampusMotion.dockMorphSpring())
                         ) {
                             AnimatedVisibility(
                                 visible = currentTab == MainNavTab.HOME,
@@ -371,11 +401,6 @@ fun AtelierEditorialHeader(
                 }
             }
         }
-
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
-        )
     }
 }
 
@@ -388,7 +413,7 @@ fun AtelierEditorialHeader(
 private fun HeaderTelemetryEyebrow(
     currentTab: MainNavTab,
     currentAcademicWeekBadge: String,
-    dateStamp: String,
+    shortMonthDay: String,
     pomodoroViewModel: PomodoroViewModel,
     onOpenWeekCalibrate: () -> Unit,
     onJumpToPomodoro: () -> Unit
@@ -415,7 +440,14 @@ private fun HeaderTelemetryEyebrow(
                 .testTag("header_live_pomodoro_pill")
         )
     } else {
-        val stamp = "$currentAcademicWeekBadge · $dateStamp"
+        val cleanWeek = remember(currentAcademicWeekBadge) {
+            currentAcademicWeekBadge.substringBefore("·").trim().ifBlank { currentAcademicWeekBadge }
+        }
+        val stamp = if (currentTab == MainNavTab.HOME) {
+            cleanWeek
+        } else {
+            "$cleanWeek · $shortMonthDay"
+        }
         if (currentTab == MainNavTab.CALENDAR) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

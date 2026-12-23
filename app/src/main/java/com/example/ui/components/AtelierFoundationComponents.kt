@@ -50,7 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -74,6 +74,7 @@ import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.ChronoTypography
 import com.example.ui.theme.EmphasizedTypography
 import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.LocalTabVisible
 
 /**
  * Architectural surface tiers for Chrono-Paper Atelier cards.
@@ -453,7 +454,8 @@ fun LiveBreathingDot(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val pulse = if (reducedMotion) {
+    val tabVisible = LocalTabVisible.current
+    val pulse = if (reducedMotion || !tabVisible) {
         1f
     } else {
         val transition = rememberInfiniteTransition(label = "live_breathing_dot")
@@ -728,35 +730,61 @@ fun AtelierDialog(
 /**
  * Subtle theme-reactive top horizon ambient glow drawn in the GPU draw phase.
  * Adapts automatically across Light, Dark, all 6 Paper-Ink themes, and Android 12+ Material You,
- * lending tactile paper warmth at the top edge without compromising text readability.
+ * breaking flat pure-black backgrounds with restrained atmospheric depth.
+ *
+ * When [fadeToBottom] is true (e.g. on top headers), the glow smoothly feathers into [surface]
+ * near the bottom edge so there is never a hard horizontal seam below the top bar.
  */
 @Composable
 fun Modifier.atelierHorizonGlow(
-    intensity: Float = 1f
+    intensity: Float = 1f,
+    fadeToBottom: Boolean = false
 ): Modifier {
     val isDark = CampusDepth.isDarkTheme()
+    val surfaceColor = MaterialTheme.colorScheme.surface
     val primaryGlow = MaterialTheme.colorScheme.primary.copy(
-        alpha = (if (isDark) 0.13f else 0.085f) * intensity
+        alpha = (if (isDark) 0.145f else 0.085f) * intensity
     )
     val tertiaryGlow = MaterialTheme.colorScheme.tertiary.copy(
-        alpha = (if (isDark) 0.08f else 0.055f) * intensity
+        alpha = (if (isDark) 0.085f else 0.052f) * intensity
     )
-    return this.drawBehind {
-        if (size.width > 0f && size.height > 0f) {
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(primaryGlow, Color.Transparent),
-                    center = Offset(size.width * 0.14f, 0f),
-                    radius = size.width * 0.85f
-                )
+    return this.drawWithCache {
+        val w = size.width
+        val h = size.height
+        val primaryBrush = if (w > 0f && h > 0f) {
+            Brush.radialGradient(
+                colors = listOf(primaryGlow, Color.Transparent),
+                center = Offset(w * 0.16f, 0f),
+                radius = maxOf(w * 0.88f, h * 1.15f)
             )
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(tertiaryGlow, Color.Transparent),
-                    center = Offset(size.width * 0.88f, size.height * 0.18f),
-                    radius = size.width * 0.65f
-                )
+        } else null
+        val tertiaryBrush = if (w > 0f && h > 0f) {
+            Brush.radialGradient(
+                colors = listOf(tertiaryGlow, Color.Transparent),
+                center = Offset(w * 0.88f, h * 0.14f),
+                radius = maxOf(w * 0.68f, h * 0.95f)
             )
+        } else null
+        val bottomFeatherBrush = if (fadeToBottom && w > 0f && h > 0f) {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.58f to Color.Transparent,
+                    1.0f to surfaceColor
+                ),
+                startY = 0f,
+                endY = h
+            )
+        } else null
+
+        onDrawBehind {
+            if (primaryBrush != null && tertiaryBrush != null) {
+                drawRect(brush = primaryBrush)
+                drawRect(brush = tertiaryBrush)
+            }
+            if (bottomFeatherBrush != null) {
+                drawRect(brush = bottomFeatherBrush)
+            }
         }
     }
 }

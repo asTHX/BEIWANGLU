@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import com.example.ui.pomodoro.PomodoroScreen
 import com.example.ui.pomodoro.StrictModeDistractionDialog
 import com.example.ui.settings.AppPreferencesState
 import com.example.ui.theme.CampusMotion
+import com.example.ui.theme.LocalTabVisible
 import com.example.ui.pomodoro.PomodoroViewModel
 import com.example.ui.viewmodel.MemoViewModel
 
@@ -80,9 +82,11 @@ internal fun KeepAliveTabSlot(
         modifier = Modifier
             .fillMaxSize()
             .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) {
-                    if (isSelected) {
+                if (!isSelected) {
+                    layout(0, 0) {}
+                } else {
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) {
                         placeable.place(0, 0)
                     }
                 }
@@ -96,7 +100,9 @@ internal fun KeepAliveTabSlot(
                 scaleY = scale
             }
     ) {
-        content()
+        CompositionLocalProvider(LocalTabVisible provides isSelected) {
+            content()
+        }
     }
 }
 

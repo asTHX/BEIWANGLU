@@ -82,6 +82,7 @@ import com.example.ui.theme.ChronoTypography
 import com.example.ui.theme.EmphasizedTypography
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalReducedMotion
+import com.example.ui.theme.LocalTabVisible
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -193,7 +194,8 @@ internal fun LiveSoundscapeMiniBars(
     maxBarHeight: Dp = 12.dp
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val phase = if (isPlaying && !reducedMotion) {
+    val tabVisible = LocalTabVisible.current
+    val phase = if (isPlaying && !reducedMotion && tabVisible) {
         val transition = rememberInfiniteTransition(label = "soundscape_bars")
         val value by transition.animateFloat(
             initialValue = 0f,
@@ -281,7 +283,8 @@ internal fun PomodoroDialRing(
         label = "pomodoro_ring_progress"
     )
 
-    val breathingAura = if (state.isRunning && !reducedMotion) {
+    val tabVisible = LocalTabVisible.current
+    val breathingAura = if (state.isRunning && !reducedMotion && tabVisible) {
         val transition = rememberInfiniteTransition(label = "dial_breathing")
         val value by transition.animateFloat(
             initialValue = 0.06f,
@@ -334,20 +337,28 @@ internal fun PomodoroDialRing(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ringPrimaryColor.copy(alpha = breathingAura),
-                        ringPrimaryColor.copy(alpha = breathingAura * 0.25f),
+                        ringPrimaryColor.copy(alpha = breathingAura * 1.15f),
+                        ringPrimaryColor.copy(alpha = breathingAura * 0.30f),
                         Color.Transparent
                     ),
                     center = centerPt,
-                    radius = size.minDimension * 0.52f
+                    radius = size.minDimension * 0.54f
                 ),
-                radius = size.minDimension * 0.52f,
+                radius = size.minDimension * 0.54f,
                 center = centerPt
+            )
+
+            // 1.5 Ultra-fine outer horology bezel ring framing the dial cleanly
+            drawCircle(
+                color = majorTickColor.copy(alpha = 0.28f),
+                radius = mainRadius + outerStrokeWidth * 0.85f,
+                center = centerPt,
+                style = Stroke(width = 0.85.dp.toPx())
             )
 
             // 2. Crisp recessed inner watch face
             drawCircle(
-                color = dialSurfaceColor.copy(alpha = 0.86f),
+                color = dialSurfaceColor.copy(alpha = 0.88f),
                 radius = mainRadius - outerStrokeWidth * 0.65f,
                 center = centerPt
             )
@@ -373,8 +384,8 @@ internal fun PomodoroDialRing(
                 )
                 drawLine(
                     color = when {
-                        isLit && isMajor -> ringPrimaryColor.copy(alpha = 0.72f)
-                        isLit -> ringPrimaryColor.copy(alpha = 0.34f)
+                        isLit && isMajor -> ringPrimaryColor.copy(alpha = 0.78f)
+                        isLit -> ringPrimaryColor.copy(alpha = 0.36f)
                         isMajor -> majorTickColor
                         else -> minorTickColor
                     },
@@ -396,9 +407,20 @@ internal fun PomodoroDialRing(
                 style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
             )
 
-            // 5. Active progress sweep arc + luminous indicator jewel
+            // 5. Active progress sweep arc + soft luminous trail halo + indicator jewel
             val sweepAngle = 360f * animatedProgress
             if (sweepAngle > 0.5f) {
+                // Soft wide ambient halo behind the progress arc
+                drawArc(
+                    color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.24f else 0.14f),
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = outerStrokeWidth * 2.15f, cap = StrokeCap.Round)
+                )
+
                 drawArc(
                     brush = Brush.sweepGradient(
                         colors = listOf(ringPrimaryColor, ringSecondaryColor, ringPrimaryColor),
@@ -418,13 +440,13 @@ internal fun PomodoroDialRing(
                     y = centerPt.y + (mainRadius * sin(angleRad)).toFloat()
                 )
                 drawCircle(
-                    color = ringPrimaryColor.copy(alpha = 0.30f),
-                    radius = 7.5.dp.toPx(),
+                    color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.42f else 0.28f),
+                    radius = 9.dp.toPx(),
                     center = headCenter
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = 3.6.dp.toPx(),
+                    radius = 3.8.dp.toPx(),
                     center = headCenter
                 )
             }

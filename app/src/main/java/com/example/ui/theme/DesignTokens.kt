@@ -142,6 +142,12 @@ object CampusDepth {
  */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
+/**
+ * Visibility flag provided by keep-alive tab slots so hidden tabs automatically pause
+ * infinite animations (e.g., breathing dots, soundscape waveform bars, dial aura).
+ */
+val LocalTabVisible = staticCompositionLocalOf { true }
+
 @Composable
 fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current

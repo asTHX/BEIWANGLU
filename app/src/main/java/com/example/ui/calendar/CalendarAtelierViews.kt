@@ -151,6 +151,7 @@ internal fun MonthCalendarGrid(
     ) {
         HorizontalPager(
             state = monthPagerState,
+            beyondViewportPageCount = 0,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
             val pageMonthStartMillis = remember(page, baseMonthMillis) {
@@ -306,30 +307,17 @@ private fun MonthCalendarPage(
                         val dotTasks = dayDotTasksMap[dayMillis]
                         val dayNumber = dayNumberMap[dayMillis] ?: 1
 
-                        val cellScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.04f else 1f,
-                            animationSpec = CampusMotion.bouncyPop(),
-                            label = "calendar_day_scale"
-                        )
-                        val animatedBg by animateColorAsState(
-                            targetValue = when {
-                                isSelected -> primaryColor
-                                isToday -> todayContainerBg
-                                else -> Color.Transparent
-                            },
-                            animationSpec = CampusMotion.effectsFast(),
-                            label = "calendar_day_bg"
-                        )
-                        val animatedTextColor by animateColorAsState(
-                            targetValue = when {
-                                isSelected -> onPrimaryColor
-                                isToday -> primaryColor
-                                isWeekend -> weekendTextColor
-                                else -> onSurfaceColor
-                            },
-                            animationSpec = CampusMotion.effectsFast(),
-                            label = "calendar_day_text"
-                        )
+                        val dayBg = when {
+                            isSelected -> primaryColor
+                            isToday -> todayContainerBg
+                            else -> Color.Transparent
+                        }
+                        val dayTextColor = when {
+                            isSelected -> onPrimaryColor
+                            isToday -> primaryColor
+                            isWeekend -> weekendTextColor
+                            else -> onSurfaceColor
+                        }
 
                         Column(
                             modifier = Modifier
@@ -347,13 +335,9 @@ private fun MonthCalendarPage(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .graphicsLayer {
-                                        scaleX = cellScale
-                                        scaleY = cellScale
-                                    }
+                                    .size(if (isSelected) 36.dp else 34.dp)
                                     .clip(CircleShape)
-                                    .background(animatedBg)
+                                    .background(dayBg)
                                     .then(
                                         if (isToday && !isSelected) {
                                             Modifier.border(
@@ -374,7 +358,7 @@ private fun MonthCalendarPage(
                                         fontSize = 13.sp
                                     ),
                                     fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
-                                    color = animatedTextColor,
+                                    color = dayTextColor,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     softWrap = false
@@ -433,6 +417,7 @@ internal fun MonthHeatmapCalendar(
     ) {
         HorizontalPager(
             state = monthPagerState,
+            beyondViewportPageCount = 0,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
             val pageMonthStartMillis = remember(page, baseMonthMillis) {
@@ -618,20 +603,10 @@ private fun MonthHeatmapPage(
                             MaterialTheme.colorScheme.primary
                         }
 
-                        val cellScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.04f else 1f,
-                            animationSpec = CampusMotion.bouncyPop(),
-                            label = "heatmap_cell_scale"
-                        )
-
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
-                                .graphicsLayer {
-                                    scaleX = cellScale
-                                    scaleY = cellScale
-                                }
                                 .clip(CampusShapeTokens.small)
                                 .background(cellBg)
                                 .border(

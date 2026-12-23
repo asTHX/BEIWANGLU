@@ -170,7 +170,7 @@ fun PomodoroScreen(
 
     // Sanctuary atmosphere deepens gently when focus is actively running
     val atmosphereIntensity by animateFloatAsState(
-        targetValue = if (engineState.isRunning) 1f else 0.42f,
+        targetValue = if (engineState.isRunning) 1f else 0.50f,
         animationSpec = CampusMotion.effectsSlow(),
         label = "pomodoro_sanctuary_atmosphere"
     )
@@ -180,16 +180,16 @@ fun PomodoroScreen(
             .fillMaxSize()
             .drawBehind {
                 if (size.width > 0f && size.height > 0f) {
-                    val peakAlpha = (if (isDarkSurface) 0.17f else 0.10f) * atmosphereIntensity
+                    val peakAlpha = (if (isDarkSurface) 0.19f else 0.105f) * atmosphereIntensity
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
                                 ringPrimaryColor.copy(alpha = peakAlpha),
-                                ringSecondaryColor.copy(alpha = peakAlpha * 0.35f),
+                                ringSecondaryColor.copy(alpha = peakAlpha * 0.36f),
                                 Color.Transparent
                             ),
                             center = Offset(size.width * 0.5f, size.height * 0.42f),
-                            radius = size.maxDimension * 0.62f
+                            radius = size.maxDimension * 0.66f
                         )
                     )
                 }
@@ -219,8 +219,8 @@ fun PomodoroScreen(
                 ) {
                     Surface(
                         shape = CampusShapeTokens.pill,
-                        color = CampusDepth.editorialCardContainer(),
-                        border = CampusDepth.hairlineBorder(),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)),
                         shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
                         modifier = Modifier
                             .heightIn(min = 48.dp)

@@ -164,15 +164,10 @@ fun HomeScreen(
     var groupByProject by rememberSaveable { mutableStateOf(false) }
     val selectedBatchIds = remember { mutableStateListOf<String>() }
     var pendingBatchDeleteMemos by remember { mutableStateOf<List<MemoItem>>(emptyList()) }
-    var memoToCompleteConfirm by remember { mutableStateOf<MemoItem?>(null) }
 
     val handleToggleComplete: (MemoItem) -> Unit = { targetMemo ->
-        if (!targetMemo.isCompleted && confirmBeforeComplete) {
-            memoToCompleteConfirm = targetMemo
-        } else {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onToggleComplete(targetMemo)
-        }
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        onToggleComplete(targetMemo)
     }
 
     val urgentDdlList = precomputedHomeState?.urgentDdlList ?: remember(allMemos, currentTimeMillis) {
@@ -260,12 +255,18 @@ fun HomeScreen(
         }
     }
 
+    val hasHeroCountdownBanner = showCountdownBanner && urgentDdlList.isNotEmpty()
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("memo_lazy_column"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = CampusSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = if (hasHeroCountdownBanner) 4.dp else 8.dp,
+            bottom = 14.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Hero DDL Radar Cockpit (Horizontal Swipeable Pager)
         if (showCountdownBanner && urgentDdlList.isNotEmpty()) {
@@ -636,39 +637,6 @@ fun HomeScreen(
         ) {
             Text(
                 text = "确定要永久删除选中的 ${pendingBatchDeleteMemos.size} 项备忘吗？此操作无法一键撤销。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-
-    memoToCompleteConfirm?.let { targetMemo ->
-        AtelierDialog(
-            onDismissRequest = { memoToCompleteConfirm = null },
-            eyebrow = "COMPLETE CHECK",
-            title = "确认标记为已完成？",
-            actions = {
-                TextButton(
-                    onClick = { memoToCompleteConfirm = null },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("cancel_complete_memo_btn")
-                ) {
-                    Text("取消", style = EmphasizedTypography.labelLarge)
-                }
-                AtelierPrimaryButton(
-                    text = "确认完成",
-                    onClick = {
-                        memoToCompleteConfirm = null
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggleComplete(targetMemo)
-                    },
-                    modifier = Modifier.testTag("confirm_complete_memo_btn")
-                )
-            }
-        ) {
-            Text(
-                text = "确定将「${targetMemo.title}」标记为已完成吗？",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

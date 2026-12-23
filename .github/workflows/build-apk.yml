@@ -10,14 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       build_type:
-        description: "打包类型（auto：有签名密钥打 Release，否则自动打可直接安装的 Debug 包）"
+        description: "打包类型（默认 release：开启 R8 全量优化，真机最流畅；debug 仅用于调试）"
         required: false
-        default: "auto"
+        default: "release"
         type: choice
         options:
-          - auto
-          - debug
           - release
+          - debug
       release_tag:
         description: "可选：自定义发布版本号（如 v2.5.0；留空则更新 latest 永久直链）"
         required: false
@@ -46,21 +45,32 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: 配置 Android SDK 与自动接收协议
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-
-      - name: 接受 Android SDK 许可（确保自动下载 API 36.1 平台包）
+      - name: 配置预装 Android SDK 与自动接受许可协议
         run: |
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+
+          SDKMANAGER=""
+          if [ -x "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER=$(find "${SDK_ROOT}/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            echo "使用预装 sdkmanager: $SDKMANAGER"
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          else
+            echo "::warning::未找到 sdkmanager，将由 Gradle 自动处理本地 SDK 许可。"
+          fi
 
       - name: 配置 Gradle 缓存加速
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-home-cache-cleanup-enabled: true
 
-      - name: 准备签名证书（自动还原 debug.keystore / 可选 Release 签名）
+      - name: 准备签名证书（支持正式 Secrets 或自动复用固定证书生成 Release 优化包）
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -69,7 +79,7 @@ jobs:
         run: |
           chmod +x ./gradlew
 
-          # 1. 还原项目自带的 debug.keystore（供 debugConfig 签名使用）
+          # 1. 还原项目自带的 debug.keystore（稳定签名，保证版本覆盖安装不冲突）
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
               base64 -d debug.keystore.base64 > debug.keystore
@@ -88,40 +98,54 @@ jobs:
             fi
           fi
 
-          # 2. 判断本次构建类型（Release 需仓库配置 KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD）
-          REQUESTED="${{ github.event.inputs.build_type || 'auto' }}"
-          HAS_RELEASE_SECRETS="false"
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "${GITHUB_WORKSPACE}/my-upload-key.jks"
-            HAS_RELEASE_SECRETS="true"
-          fi
-
-          if [ "$REQUESTED" = "release" ]; then
-            if [ "$HAS_RELEASE_SECRETS" != "true" ]; then
-              echo "::error::选择了 release 打包，但未在仓库 Secrets 中配置 KEYSTORE_BASE64、STORE_PASSWORD 与 KEY_PASSWORD。"
-              exit 1
-            fi
-            echo "mode=release" >> "$GITHUB_OUTPUT"
-          elif [ "$REQUESTED" = "auto" ] && [ "$HAS_RELEASE_SECRETS" = "true" ]; then
-            echo "mode=release" >> "$GITHUB_OUTPUT"
-          else
+          # 2. 决定构建模式（默认打开启 R8 优化的 Release 流畅包）
+          REQUESTED="${{ github.event.inputs.build_type || 'release' }}"
+          if [ "$REQUESTED" = "debug" ]; then
             echo "mode=debug" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+
+            if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+              echo "$KEYSTORE_BASE64" | base64 -d > "${GITHUB_WORKSPACE}/my-upload-key.jks"
+              echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
+              echo "STORE_PASSWORD=${STORE_PASSWORD}" >> "$GITHUB_ENV"
+              echo "KEY_PASSWORD=${KEY_PASSWORD}" >> "$GITHUB_ENV"
+              echo "signing_source=custom_release_keystore" >> "$GITHUB_OUTPUT"
+              echo "已启用仓库 Secrets 中的正式 Release 签名证书"
+            else
+              # 将项目稳定的 debug.keystore 导出为 alias=upload 的 Release 签名证书，
+              # 这样无需额外配置 Secrets 也能编译出带 R8 优化、isDebuggable=false 的流畅 Release 包，
+              # 且与既有安装包保持同一签名指纹，支持手机直接覆盖升级！
+              rm -f "${GITHUB_WORKSPACE}/my-upload-key.jks"
+              keytool -importkeystore \
+                -srckeystore debug.keystore \
+                -srcstorepass android \
+                -srcalias androiddebugkey \
+                -srckeypass android \
+                -destkeystore "${GITHUB_WORKSPACE}/my-upload-key.jks" \
+                -deststorepass android \
+                -destalias upload \
+                -destkeypass android \
+                -deststoretype PKCS12 \
+                -noprompt
+              echo "KEYSTORE_PATH=${GITHUB_WORKSPACE}/my-upload-key.jks" >> "$GITHUB_ENV"
+              echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+              echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+              echo "signing_source=project_stable_keystore" >> "$GITHUB_OUTPUT"
+              echo "已复用项目固定证书签发 Release 优化包（开启 R8 与非调试模式）"
+            fi
           fi
 
       - name: 编译 APK 安装包
         id: build
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           MODE="${{ steps.signing.outputs.mode }}"
           if [ "$MODE" = "release" ]; then
-            echo "正在构建 Release 正式签名包..."
+            echo "正在构建 Release 流畅优化包（R8 + isDebuggable=false）..."
             ./gradlew :app:assembleRelease --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           else
-            echo "正在构建可直接安装的 Debug 签名包..."
+            echo "正在构建 Debug 调试包..."
             ./gradlew :app:assembleDebug --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           fi
@@ -174,7 +198,7 @@ jobs:
           body: |
             ### 学途备忘录 Android 安装包（自动构建）
 
-            - **构建类型**：`${{ steps.build.outputs.mode }}`
+            - **构建类型**：`${{ steps.build.outputs.mode }}`（R8 优化流畅版）
             - **包体大小**：`${{ steps.build.outputs.apk_size }}`
             - **提交记录**：`${{ github.sha }}`
             - **SHA-256**：`${{ steps.build.outputs.apk_sha256 }}`

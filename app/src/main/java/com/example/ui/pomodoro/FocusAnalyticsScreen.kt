@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -320,6 +322,8 @@ fun FocusAnalyticsScreen(
         if (selectedDayStartMs == todayStartMs) "今日（$fmt）" else fmt
     }
 
+    val immersiveFullscreen = com.example.system.LocalImmersiveFullscreen.current
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -328,9 +332,12 @@ fun FocusAnalyticsScreen(
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .atelierHorizonGlow(intensity = 0.45f),
+                windowInsets = if (immersiveFullscreen) {
+                    androidx.compose.foundation.layout.WindowInsets.displayCutout
+                } else {
+                    TopAppBarDefaults.windowInsets
+                },
+                modifier = Modifier.atelierHorizonGlow(intensity = 0.55f, fadeToBottom = true),
                 title = {
                     Column {
                         Text(
@@ -418,7 +425,6 @@ fun FocusAnalyticsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .atelierHorizonGlow(intensity = 0.35f)
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {

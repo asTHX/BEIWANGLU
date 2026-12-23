@@ -43,6 +43,7 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
@@ -79,7 +80,10 @@ import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusPalette
 import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.ChronoTypography
+import com.example.ui.theme.DynamicColorSource
+import com.example.ui.theme.DynamicWallpaperColorEngine
 import com.example.ui.theme.EmphasizedTypography
+import com.example.ui.theme.rememberDynamicWallpaperSnapshot
 import com.example.ui.theme.LocalExtendedColors
 
 internal enum class SettingsSubPage(val title: String) {
@@ -123,12 +127,24 @@ internal fun SettingsAppearancePage(
     currentPalette: CampusPalette,
     onSelectThemeMode: (ThemePreferenceMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
+    onToggleImmersiveFullscreen: (Boolean) -> Unit,
     onSelectPalette: (CampusPalette) -> Unit = {},
     onOpenPalettePicker: () -> Unit,
     onToggleCompactCard: (Boolean) -> Unit
 ) {
-    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val supportsDynamicColor = DynamicWallpaperColorEngine.isSupported()
     val isDarkMode = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val liveWallpaperSnapshot = rememberDynamicWallpaperSnapshot(enabled = supportsDynamicColor)
+    val dynamicSubtitle = when {
+        !preferences.useDynamicColor && liveWallpaperSnapshot.source == DynamicColorSource.WALLPAPER_COLORS ->
+            "已检测到系统壁纸主色，开启后实时生成动态配色"
+        preferences.useDynamicColor && liveWallpaperSnapshot.source == DynamicColorSource.WALLPAPER_COLORS ->
+            "已实时提取当前壁纸色系，更换壁纸后自动同步"
+        preferences.useDynamicColor && liveWallpaperSnapshot.source == DynamicColorSource.SYSTEM_MONET ->
+            "已启用系统 Material You 动态配色方案"
+        else ->
+            "提取系统壁纸主色，自动生成纸墨协调配色"
+    }
 
     SettingsSubPageContainer(testTag = "settings_subpage_appearance") {
         AtelierSettingsGroupHeader(
@@ -146,8 +162,8 @@ internal fun SettingsAppearancePage(
                 AtelierSettingsHairlineDivider()
                 MinimalSettingSwitchRow(
                     icon = Icons.Outlined.AutoAwesome,
-                    title = "跟随壁纸动态取色 (Material You)",
-                    subtitle = "提取系统壁纸主色生成动态配色方案",
+                    title = "动态取色 (Material You)",
+                    subtitle = dynamicSubtitle,
                     checked = preferences.useDynamicColor,
                     onCheckedChange = onToggleDynamicColor,
                     testTag = "settings_dynamic_color_switch"
@@ -185,9 +201,6 @@ internal fun SettingsAppearancePage(
                             .heightIn(min = 78.dp)
                             .clip(CampusShapeTokens.medium)
                             .clickable {
-                                if (preferences.useDynamicColor) {
-                                    onToggleDynamicColor(false)
-                                }
                                 onSelectPalette(palette)
                             }
                             .testTag("settings_quick_palette_${palette.id}")
@@ -273,10 +286,21 @@ internal fun SettingsAppearancePage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "LAYOUT DENSITY",
-            title = "信息密度"
+            eyebrow = "SCREEN & DENSITY",
+            title = "屏幕显示与密度"
         )
         AtelierSettingsGroupCard {
+            MinimalSettingSwitchRow(
+                icon = Icons.Outlined.Fullscreen,
+                title = "沉浸式全屏",
+                subtitle = "每次进入应用自动隐藏顶部状态栏与底部系统导航栏（边缘滑动可临时呼出）",
+                checked = preferences.immersiveFullscreen,
+                onCheckedChange = onToggleImmersiveFullscreen,
+                testTag = "settings_immersive_fullscreen_switch"
+            )
+
+            AtelierSettingsHairlineDivider()
+
             MinimalSettingSwitchRow(
                 icon = Icons.Outlined.ViewAgenda,
                 title = "紧凑卡片列表",
@@ -364,23 +388,10 @@ internal fun SettingsHomeTodoPage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "CHECKLIST SAFETY",
-            title = "勾选与打卡行为"
+            eyebrow = "DAILY CHECK-IN",
+            title = "每日打卡行为"
         )
         AtelierSettingsGroupCard {
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.VerifiedUser,
-                title = "完成待办前二次确认",
-                subtitle = "防止列表手滑误触勾掉重要事项",
-                checked = preferences.confirmBeforeComplete,
-                onCheckedChange = {
-                    onUpdatePreferences(preferences.copy(confirmBeforeComplete = it))
-                },
-                testTag = "settings_confirm_before_complete_switch"
-            )
-
-            AtelierSettingsHairlineDivider()
-
             MinimalSettingSwitchRow(
                 icon = Icons.Outlined.TaskAlt,
                 title = "每日任务需手动打卡",

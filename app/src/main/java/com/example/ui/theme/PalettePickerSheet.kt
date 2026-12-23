@@ -74,7 +74,8 @@ fun PalettePickerBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val paletteRows = CampusPalette.entries.chunked(2)
     val spacing = LocalSpacing.current
-    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val supportsDynamicColor = DynamicWallpaperColorEngine.isSupported()
+    val liveWallpaperSnapshot = rememberDynamicWallpaperSnapshot(enabled = supportsDynamicColor)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -222,7 +223,7 @@ fun PalettePickerBottomSheet(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = "跟随壁纸动态取色 (Material You)",
+                                text = "动态取色 (Material You)",
                                 style = EmphasizedTypography.titleSmall,
                                 color = if (useDynamicColor) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
@@ -231,7 +232,15 @@ fun PalettePickerBottomSheet(
                                 }
                             )
                             Text(
-                                text = "提取系统壁纸色系；关闭后可自由选定下方 6 套纸墨护眼主题",
+                                text = when (liveWallpaperSnapshot.source) {
+                                    DynamicColorSource.WALLPAPER_COLORS ->
+                                        if (useDynamicColor) "已实时提取当前壁纸色系，换壁纸自动更新"
+                                        else "已识别当前壁纸主色，开启即可一键同步配色"
+                                    DynamicColorSource.SYSTEM_MONET ->
+                                        "跟随系统 Material You 色系；关闭后可选纸墨主题"
+                                    DynamicColorSource.UNAVAILABLE ->
+                                        "提取系统壁纸色系；关闭后可自由选定下方纸墨主题"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (useDynamicColor) {
                                     MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
@@ -239,6 +248,41 @@ fun PalettePickerBottomSheet(
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
+                            val previewSwatches = listOfNotNull(
+                                liveWallpaperSnapshot.seedPrimary,
+                                liveWallpaperSnapshot.seedSecondary,
+                                liveWallpaperSnapshot.seedTertiary
+                            )
+                            if (previewSwatches.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.padding(top = 2.dp)
+                                ) {
+                                    previewSwatches.forEach { swatch ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch)
+                                                .border(
+                                                    0.6.dp,
+                                                    MaterialTheme.colorScheme.outlineVariant,
+                                                    CircleShape
+                                                )
+                                        )
+                                    }
+                                    Text(
+                                        text = "壁纸取色样本",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (useDynamicColor) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                        }
+                                    )
+                                }
+                            }
                         }
                         Switch(
                             checked = useDynamicColor,
@@ -294,9 +338,6 @@ fun PalettePickerBottomSheet(
                                 isDarkMode = isDarkMode,
                                 isSelected = !useDynamicColor && palette == currentPalette,
                                 onClick = {
-                                    if (useDynamicColor && onToggleDynamicColor != null) {
-                                        onToggleDynamicColor(false)
-                                    }
                                     onSelectPalette(palette)
                                 },
                                 modifier = Modifier.weight(1f)
