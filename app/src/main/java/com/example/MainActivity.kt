@@ -154,8 +154,12 @@ import com.example.system.SyncImmersiveOnImeHide
 import com.example.system.WeChatBannerMessage
 import com.example.system.applyImmersiveSystemBars
 import com.example.system.atelierTopBarWindowInsets
+import com.example.system.ai.AiAssistantMode
+import com.example.system.ai.AiExecutionDefaults
 import com.example.system.configureAppCheck
 import com.example.system.enforceImmersiveSystemBars
+import com.example.ui.assistant.AiAssistantBottomSheet
+import com.example.ui.assistant.AiAssistantViewModel
 import com.example.ui.assistant.KeepAliveAndAiScreen
 import com.example.ui.calendar.CalendarScreen
 import com.example.ui.editor.RichTextMemoEditorSheet
@@ -512,6 +516,13 @@ fun AuthenticatedCampusDDLApp(
     )
 
     val pomodoroViewModel: PomodoroViewModel = viewModel()
+    val aiAssistantViewModel: AiAssistantViewModel = viewModel()
+    val aiAssistantUiState by aiAssistantViewModel.uiState.collectAsStateWithLifecycle()
+    val pomodoroFocusSessions by remember(pomodoroViewModel) {
+        pomodoroViewModel.uiState
+            .map { it.allFocusSessions }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     LaunchedEffect(Unit) {
         pomodoroViewModel.loadStatsIfNeeded(context)
     }
@@ -544,6 +555,8 @@ fun AuthenticatedCampusDDLApp(
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
     var showPermissionGuide by rememberSaveable { mutableStateOf(false) }
     var showWeekCalibrateDialog by rememberSaveable { mutableStateOf(false) }
+    var showAiAssistantSheet by rememberSaveable { mutableStateOf(false) }
+    var openToolboxStageBreakdownTrigger by rememberSaveable { mutableIntStateOf(0) }
     var academicWeekVersion by rememberSaveable { mutableStateOf(0) }
     var activeWeChatBanner by remember { mutableStateOf<WeChatBannerMessage?>(null) }
     var lastHandledWidgetQuickAdd by rememberSaveable { mutableIntStateOf(0) }
@@ -551,6 +564,10 @@ fun AuthenticatedCampusDDLApp(
     var showFocusAnalytics by rememberSaveable { mutableStateOf(false) }
     var isHomeSearchExpanded by rememberSaveable { mutableStateOf(false) }
     val homeSearchFocusRequester = remember { FocusRequester() }
+    val openAiAssistant: (AiAssistantMode) -> Unit = { targetMode ->
+        aiAssistantViewModel.setMode(targetMode)
+        showAiAssistantSheet = true
+    }
 
     LaunchedEffect(currentTab) {
         if (currentTab != MainNavTab.HOME && isHomeSearchExpanded) {
@@ -760,7 +777,8 @@ fun AuthenticatedCampusDDLApp(
                             AtelierNavigationRail(
                                 currentTab = currentTab,
                                 onSelectTab = navigateToTab,
-                                onNewMemo = openNewMemoEditor
+                                onNewMemo = openNewMemoEditor,
+                                onOpenAiAssistant = { openAiAssistant(AiAssistantMode.QUICK_ACTION) }
                             )
                         }
 
@@ -808,7 +826,8 @@ fun AuthenticatedCampusDDLApp(
                                             currentTab = currentTab,
                                             pomodoroViewModel = pomodoroViewModel,
                                             onSelectTab = navigateToTab,
-                                            onNewMemo = openNewMemoEditor
+                                            onNewMemo = openNewMemoEditor,
+                                            onOpenAiAssistant = { openAiAssistant(AiAssistantMode.QUICK_ACTION) }
                                         )
                                     }
                                 }
@@ -973,7 +992,10 @@ fun AuthenticatedCampusDDLApp(
                                                             editorDefaultDeadline = memo.deadlineMillis
                                                             editorUseExactSlotTime = false
                                                             isEditorOpen = true
-                                                        }
+                                                        },
+                                                        onOpenAiAssistant = { openAiAssistant(AiAssistantMode.PLAN_QA) },
+                                                        openStageBreakdownTrigger = openToolboxStageBreakdownTrigger,
+                                                        aiConfigRevision = aiAssistantUiState.configRevision
                                                     )
                                                 }
                                             }
@@ -1069,6 +1091,59 @@ fun AuthenticatedCampusDDLApp(
                     snackbarHostState = settingsSnackbarHostState,
                     onDismiss = {
                         showSettingsSheet = false
+                        aiAssistantViewModel.notifyConfigUpdated()
+                        onSyncSystemBars()
+                    }
+                )
+            }
+
+            if (showAiAssistantSheet) {
+                val aiMemoGateway = remember(viewModel, context) {
+                    viewModel.createAiMemoGateway(context)
+                }
+                val aiExecutionDefaults = remember(
+                    appPreferences.defaultReminderOffsetMinutes,
+                    appPreferences.defaultReminderMode,
+                    appPreferences.defaultShowInCountdown
+                ) {
+                    AiExecutionDefaults(
+                        defaultReminderOffsetMinutes = appPreferences.defaultReminderOffsetMinutes,
+                        defaultReminderMode = appPreferences.defaultReminderMode,
+                        defaultShowInCountdown = appPreferences.defaultShowInCountdown
+                    )
+                }
+                AiAssistantBottomSheet(
+                    assistantViewModel = aiAssistantViewModel,
+                    allMemos = allMemos,
+                    categories = categories,
+                    focusSessions = pomodoroFocusSessions,
+                    currentTimeMillis = currentTimeMillis,
+                    executionDefaults = aiExecutionDefaults,
+                    memoGateway = aiMemoGateway,
+                    onShowMessage = viewModel::showMessage,
+                    onOpenOfflineStageBreakdown = {
+                        showAiAssistantSheet = false
+                        navigateToTab(MainNavTab.ASSISTANT)
+                        openToolboxStageBreakdownTrigger += 1
+                    },
+                    onOpenOfflineNoticeExtract = {
+                        showAiAssistantSheet = false
+                        editingMemoId = null
+                        openEditorWithNlp = true
+                        editorDefaultDeadline = 0L
+                        editorUseExactSlotTime = false
+                        isEditorOpen = true
+                    },
+                    onStartFocusRequested = { focusRequest ->
+                        showAiAssistantSheet = false
+                        navigateToTab(MainNavTab.POMODORO)
+                        if (focusRequest.openFlipClock) {
+                            isImmersivePomodoroOpen = true
+                        }
+                        onSyncSystemBars()
+                    },
+                    onDismiss = {
+                        showAiAssistantSheet = false
                         onSyncSystemBars()
                     }
                 )

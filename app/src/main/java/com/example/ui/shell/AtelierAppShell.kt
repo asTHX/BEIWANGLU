@@ -15,9 +15,11 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -501,12 +503,14 @@ private fun HeaderTelemetryEyebrow(
  * Rendered in `Scaffold(bottomBar = ...)` so all business screens automatically receive safe
  * bottom inset padding with zero list occlusion and full gesture-bar clearance.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AtelierFloatingDockBar(
     currentTab: MainNavTab,
     pomodoroViewModel: PomodoroViewModel,
     onSelectTab: (MainNavTab) -> Unit,
     onNewMemo: () -> Unit,
+    onOpenAiAssistant: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -674,11 +678,8 @@ fun AtelierFloatingDockBar(
                     targetScale = 0.78f
                 ) + fadeOut(tween(CampusMotion.duration(100, reducedMotion)))
             ) {
+                val fabInteractionSource = remember { MutableInteractionSource() }
                 Surface(
-                    onClick = {
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onNewMemo()
-                    },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -687,12 +688,31 @@ fun AtelierFloatingDockBar(
                     tonalElevation = 0.dp,
                     modifier = Modifier
                         .size(58.dp)
+                        .clip(CircleShape)
+                        .semantics {
+                            contentDescription = "新建备忘，长按打开 AI 助手"
+                        }
+                        .combinedClickable(
+                            interactionSource = fabInteractionSource,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "新建备忘",
+                            onLongClickLabel = "打开 AI 助手",
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onNewMemo()
+                            },
+                            onLongClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenAiAssistant()
+                            }
+                        )
                         .testTag("add_memo_fab")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "新建备忘",
+                            contentDescription = null,
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -722,11 +742,13 @@ private fun PomodoroDockLiveDot(
  * Adaptive Chrono-Paper Atelier NavigationRail for Medium / Expanded screens (>=600.dp):
  * surfaceContainerLow rail with crisp hairline vertical divider and sculptural circular FAB.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AtelierNavigationRail(
     currentTab: MainNavTab,
     onSelectTab: (MainNavTab) -> Unit,
     onNewMemo: () -> Unit,
+    onOpenAiAssistant: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -737,23 +759,39 @@ fun AtelierNavigationRail(
             windowInsets = NavigationRailDefaults.windowInsets,
             header = {
                 Spacer(modifier = Modifier.height(10.dp))
+                val railFabInteractionSource = remember { MutableInteractionSource() }
                 Surface(
-                    onClick = {
-                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onNewMemo()
-                    },
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
                     modifier = Modifier
                         .size(56.dp)
+                        .clip(CircleShape)
+                        .semantics {
+                            contentDescription = "新建备忘，长按打开 AI 助手"
+                        }
+                        .combinedClickable(
+                            interactionSource = railFabInteractionSource,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClickLabel = "新建备忘",
+                            onLongClickLabel = "打开 AI 助手",
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onNewMemo()
+                            },
+                            onLongClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onOpenAiAssistant()
+                            }
+                        )
                         .testTag("add_memo_fab")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "新建备忘",
+                            contentDescription = null,
                             modifier = Modifier.size(24.dp)
                         )
                     }

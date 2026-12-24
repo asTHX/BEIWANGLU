@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -626,6 +627,9 @@ fun AtelierBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     title: String? = null,
     subtitle: String? = null,
+    contentHeightFraction: Float? = null,
+    bottomPadding: Dp = 20.dp,
+    horizontalPadding: Dp = 20.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(
@@ -657,9 +661,16 @@ fun AtelierBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (contentHeightFraction != null) {
+                        Modifier.fillMaxHeight(contentHeightFraction.coerceIn(0.4f, 0.95f))
+                    } else {
+                        Modifier
+                    }
+                )
                 .atelierImeNavigationPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
+                .padding(horizontal = horizontalPadding)
+                .padding(bottom = bottomPadding)
         ) {
             if (!title.isNullOrBlank()) {
                 Text(

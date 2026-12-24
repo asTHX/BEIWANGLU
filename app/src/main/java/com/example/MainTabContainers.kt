@@ -412,7 +412,10 @@ internal fun AssistantTabContainer(
     context: Context,
     onSwitchToHome: () -> Unit,
     onSwitchToPomodoro: () -> Unit,
-    onOpenMemo: (MemoItem) -> Unit
+    onOpenMemo: (MemoItem) -> Unit,
+    onOpenAiAssistant: () -> Unit = {},
+    openStageBreakdownTrigger: Int = 0,
+    aiConfigRevision: Int = 0
 ) {
     val aiPlannerState by viewModel.aiPlannerState.collectAsStateWithLifecycle()
 
@@ -453,7 +456,10 @@ internal fun AssistantTabContainer(
             onSwitchToPomodoro()
         },
         onOpenMemo = onOpenMemo,
-        onShowMessage = viewModel::showMessage
+        onShowMessage = viewModel::showMessage,
+        onOpenAiAssistant = onOpenAiAssistant,
+        openStageBreakdownTrigger = openStageBreakdownTrigger,
+        aiConfigRevision = aiConfigRevision
     )
 }
 

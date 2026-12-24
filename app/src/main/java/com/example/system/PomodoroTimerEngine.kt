@@ -1151,6 +1151,62 @@ object PomodoroTimerEngine {
         startOrResumeTimer(appContext)
     }
 
+    /**
+     * Binds [memo] (or null for free focus), configures a countdown of [durationMinutes] (5..180),
+     * optionally switches to & enables [ambientPreset], and starts the focus session immediately.
+     */
+    fun startFocusedCountdown(
+        context: Context,
+        memo: MemoItem?,
+        durationMinutes: Int,
+        ambientPreset: AmbientSoundPreset? = null
+    ) {
+        val appContext = context.applicationContext
+        val safeMinutes = durationMinutes.coerceIn(5, 180)
+        val targetPhase = when (safeMinutes) {
+            25 -> PomodoroPhase.FOCUS_25
+            45 -> PomodoroPhase.DEEP_45
+            else -> PomodoroPhase.CUSTOM
+        }
+        val focusSecs = safeMinutes * 60
+
+        dismissSessionSummary()
+        stopInternal(appContext, stopService = false)
+        pausedStopwatchElapsedMs = 0L
+        strictBackgroundedAtElapsedMs = 0L
+        currentSessionStartWallMillis = 0L
+
+        if (targetPhase == PomodoroPhase.CUSTOM) {
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_CUSTOM_MINUTES, safeMinutes)
+                .apply()
+        }
+
+        lastSelectedFocusPhase = targetPhase
+        pausedCountdownRemainingMs = focusSecs * 1000L
+
+        _state.update {
+            it.copy(
+                boundMemo = memo,
+                timerMode = PomodoroTimerMode.COUNTDOWN,
+                currentPhase = targetPhase,
+                customFocusMinutes = if (targetPhase == PomodoroPhase.CUSTOM) safeMinutes else it.customFocusMinutes,
+                totalSeconds = focusSecs,
+                remainingSeconds = focusSecs,
+                elapsedSeconds = 0,
+                isRunning = false,
+                isSessionActive = false,
+                currentSessionDistractions = 0
+            )
+        }
+
+        if (ambientPreset != null) {
+            selectAmbientPreset(appContext, ambientPreset, autoPlay = true)
+        }
+        startOrResumeTimer(appContext)
+    }
+
     fun saveSessionReflection(context: Context, recordId: String, reflectionNote: String) {
         val cleanNote = reflectionNote.trim().take(200)
         if (cleanNote.isNotEmpty()) {

@@ -134,11 +134,21 @@ fun KeepAliveAndAiScreen(
     onImportSubtasks: (projectTitle: String, subtasks: List<SuggestedSubtask>) -> Unit,
     onStartQuick25mFocus: (MemoItem?) -> Unit = {},
     onOpenMemo: (MemoItem) -> Unit = {},
-    onShowMessage: (String) -> Unit = {}
+    onShowMessage: (String) -> Unit = {},
+    onOpenAiAssistant: () -> Unit = {},
+    openStageBreakdownTrigger: Int = 0,
+    aiConfigRevision: Int = 0
 ) {
     val context = LocalContext.current
 
     var activeModalName by rememberSaveable { mutableStateOf(ActiveToolboxModal.NONE.name) }
+    var lastHandledStageTrigger by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(openStageBreakdownTrigger) {
+        if (openStageBreakdownTrigger > lastHandledStageTrigger) {
+            lastHandledStageTrigger = openStageBreakdownTrigger
+            activeModalName = ActiveToolboxModal.STAGE_BREAKDOWN.name
+        }
+    }
     val activeModal = remember(activeModalName) {
         ActiveToolboxModal.entries.firstOrNull { it.name == activeModalName }
             ?: ActiveToolboxModal.NONE
@@ -162,7 +172,7 @@ fun KeepAliveAndAiScreen(
     val academicWeekBadge = remember(currentTimeMillis, academicWeekVersion) {
         CampusAcademicHelper.formatAcademicWeekBadge(context, currentTimeMillis)
     }
-    val aiReady = remember(activeModalName) {
+    val aiReady = remember(activeModalName, aiConfigRevision) {
         CustomAiConfig.load(context).isConfigured
     }
     val templateCount = remember(activeModalName) {
@@ -213,7 +223,7 @@ fun KeepAliveAndAiScreen(
             }
 
             if (widthClass == WidthClass.Expanded) {
-                // Expanded Tablet 2-Row Architectural Bento
+                // Expanded Tablet Architectural Bento
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -225,14 +235,19 @@ fun KeepAliveAndAiScreen(
                         modifier = Modifier.weight(1.25f),
                         onClick = { activeModalName = ActiveToolboxModal.DDL_WALL.name }
                     )
-                    StageBreakdownBentoCard(
+                    AiLearningAssistantBentoCard(
                         aiReady = aiReady,
-                        hasPendingPlan = successState != null,
-                        pendingCount = successState?.subtasks?.count { it.isSelected } ?: 0,
                         modifier = Modifier.weight(1f),
-                        onClick = { activeModalName = ActiveToolboxModal.STAGE_BREAKDOWN.name }
+                        onClick = onOpenAiAssistant
                     )
                 }
+                StageBreakdownBentoCard(
+                    aiReady = aiReady,
+                    hasPendingPlan = successState != null,
+                    pendingCount = successState?.subtasks?.count { it.isSelected } ?: 0,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { activeModalName = ActiveToolboxModal.STAGE_BREAKDOWN.name }
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -266,6 +281,12 @@ fun KeepAliveAndAiScreen(
                     currentTimeMillis = currentTimeMillis,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { activeModalName = ActiveToolboxModal.DDL_WALL.name }
+                )
+
+                AiLearningAssistantBentoCard(
+                    aiReady = aiReady,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onOpenAiAssistant
                 )
 
                 StageBreakdownBentoCard(
@@ -658,6 +679,111 @@ private fun StageBreakdownBentoCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 AtelierTag(
                     text = if (aiReady) "AI 已就绪" else "本地倒推",
+                    containerColor = if (aiReady) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = if (aiReady) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiLearningAssistantBentoCard(
+    aiReady: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CampusShapeTokens.large,
+        color = CampusDepth.editorialCardContainer(),
+        border = CampusDepth.hairlineBorder(),
+        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+        modifier = modifier
+            .heightIn(min = 124.dp)
+            .clip(CampusShapeTokens.large)
+            .campusPressable(
+                pressedScale = 0.985f,
+                haptic = CampusHaptic.LIGHT_CLICK,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .testTag("toolbox_card_ai_assistant")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CampusShapeTokens.medium)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = "AI 学习助手",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "行动 · 对话",
+                            style = ChronoTypography.eyebrowCode,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "AI 学习助手",
+                            style = EmphasizedTypography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "一句话速记与拆解 · 结合日程排期复盘",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                AtelierTag(
+                    text = if (aiReady) "已就绪" else "待配置",
                     containerColor = if (aiReady) {
                         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                     } else {

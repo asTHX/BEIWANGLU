@@ -267,6 +267,32 @@ object CustomAiClient {
         expectJson: Boolean = true,
         temperature: Double = 0.3,
         maxTokens: Int? = null
+    ): Result<String> = chatCompletionMessages(
+        config = config,
+        messages = listOf(
+            "system" to systemPrompt,
+            "user" to userPrompt
+        ),
+        expectJson = expectJson,
+        temperature = temperature,
+        maxTokens = maxTokens,
+        parseJsonStrictly = expectJson
+    )
+
+    /**
+     * Multi-turn OpenAI-compatible `/chat/completions` call reusing the exact same HTTPS check,
+     * timeouts, Bearer auth, `response_format` 400/422 auto-fallback, and error mapping as [chatCompletion].
+     *
+     * Set [expectJson] = `true` and [parseJsonStrictly] = `false` when the caller wants the server
+     * to prefer JSON output while handling tolerant parsing / plain-text fallback on the client side.
+     */
+    suspend fun chatCompletionMessages(
+        config: CustomAiConfig,
+        messages: List<Pair<String, String>>,
+        expectJson: Boolean = true,
+        temperature: Double = 0.3,
+        maxTokens: Int? = null,
+        parseJsonStrictly: Boolean = expectJson
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = config.apiKey.trim()
         val cleanModel = config.modelName.trim()
@@ -276,6 +302,9 @@ object CustomAiClient {
         if (cleanModel.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("请填写模型名称（如 deepseek-chat）"))
         }
+        if (messages.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("对话消息不能为空"))
+        }
         val endpoint = normalizeChatCompletionsEndpoint(config.baseUrl)
             .getOrElse { return@withContext Result.failure(it) }
 
@@ -283,8 +312,7 @@ object CustomAiClient {
             endpoint = endpoint,
             apiKey = cleanKey,
             modelName = cleanModel,
-            systemPrompt = systemPrompt,
-            userPrompt = userPrompt,
+            messages = messages,
             temperature = temperature,
             useJsonResponseFormat = expectJson,
             maxTokens = maxTokens
@@ -301,8 +329,7 @@ object CustomAiClient {
                     endpoint = endpoint,
                     apiKey = cleanKey,
                     modelName = cleanModel,
-                    systemPrompt = systemPrompt,
-                    userPrompt = userPrompt,
+                    messages = messages,
                     temperature = temperature,
                     useJsonResponseFormat = false,
                     maxTokens = maxTokens
@@ -321,7 +348,7 @@ object CustomAiClient {
             if (assistantText.isBlank()) {
                 throw IllegalStateException("模型返回内容为空，请重试或更换模型")
             }
-            if (expectJson) {
+            if (parseJsonStrictly) {
                 val extracted = extractJsonObjectText(assistantText)
                 // Validate legal JSON object before returning
                 JSONObject(extracted)
@@ -458,8 +485,7 @@ object CustomAiClient {
         endpoint: String,
         apiKey: String,
         modelName: String,
-        systemPrompt: String,
-        userPrompt: String,
+        messages: List<Pair<String, String>>,
         temperature: Double,
         useJsonResponseFormat: Boolean,
         maxTokens: Int?
@@ -478,8 +504,9 @@ object CustomAiClient {
                 put(
                     "messages",
                     JSONArray().apply {
-                        put(JSONObject().put("role", "system").put("content", systemPrompt))
-                        put(JSONObject().put("role", "user").put("content", userPrompt))
+                        messages.forEach { (role, content) ->
+                            put(JSONObject().put("role", role).put("content", content))
+                        }
                     }
                 )
             }

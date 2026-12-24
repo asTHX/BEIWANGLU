@@ -217,6 +217,10 @@ class MemoViewModel(
 
     private var hasSyncedAlarmsOnStartup = false
 
+    fun createAiMemoGateway(context: Context): com.example.system.ai.AiMemoExecutionGateway {
+        return com.example.system.ai.AndroidAiMemoExecutionGateway(context, repository)
+    }
+
     private fun emitSnackbar(message: String, undoable: Boolean = false) {
         _snackbarEvents.trySend(
             MemoSnackbarEvent(
