@@ -159,6 +159,7 @@ fun SmartDdlReminderSheet(
         tonalElevation = 0.dp,
         dragHandle = { SettingsSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

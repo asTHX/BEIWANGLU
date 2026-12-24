@@ -200,7 +200,7 @@ fun MilestoneGroupProgressSection(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "MILESTONES · ${groups.size} 项计划",
+                            text = "阶段计划 · ${groups.size} 项",
                             style = ChronoTypography.eyebrowCode,
                             color = MaterialTheme.colorScheme.primary
                         )

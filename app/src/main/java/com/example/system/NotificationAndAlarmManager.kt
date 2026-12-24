@@ -154,42 +154,28 @@ object DDLNotificationHelper {
         }
 
         val now = System.currentTimeMillis()
-        val focusedMemos = MemoTimeEngine.selectFocusedOngoingMemos(memos, now)
+        val ongoingContent = MemoTimeEngine.buildOngoingNotificationContent(memos, now)
+        val topMemo = ongoingContent.topMemo
 
-        if (focusedMemos.isEmpty() && !forceShow) {
+        if (topMemo == null && !forceShow) {
             manager.cancel(ONGOING_NOTIFICATION_ID)
             return
         }
 
-        val topMemo = focusedMemos.firstOrNull()
-
-        val titleText: String
-        val subtitleText: String
-        val inboxStyle: NotificationCompat.InboxStyle?
-
-        if (topMemo == null) {
-            titleText = "此刻清净，暂无待办"
-            subtitleText = "点击进入学途备忘录记录新日程"
-            inboxStyle = null
-        } else {
-            val topSchedule = MemoTimeEngine.formatWidgetSpotlightTime(topMemo, now)
-            titleText = topMemo.title
-            subtitleText = if (focusedMemos.size > 1) {
-                "$topSchedule · 另有 ${focusedMemos.size - 1} 项待办"
-            } else {
-                topSchedule
-            }
-            inboxStyle = if (focusedMemos.size > 1) {
-                NotificationCompat.InboxStyle().also { style ->
-                    style.setBigContentTitle(topMemo.title)
-                    focusedMemos.take(4).forEach { item ->
-                        style.addLine(MemoTimeEngine.formatOngoingInboxLine(item, now))
-                    }
-                    style.setSummaryText("共 ${focusedMemos.size} 项待办")
+        val titleText = ongoingContent.titleText
+        val subtitleText = ongoingContent.subtitleText
+        val inboxStyle: NotificationCompat.InboxStyle? = if (topMemo != null && ongoingContent.inboxLines.isNotEmpty()) {
+            NotificationCompat.InboxStyle().also { style ->
+                style.setBigContentTitle(topMemo.title)
+                ongoingContent.inboxLines.forEach { line ->
+                    style.addLine(line)
                 }
-            } else {
-                null
+                ongoingContent.summaryText?.let { summary ->
+                    style.setSummaryText(summary)
+                }
             }
+        } else {
+            null
         }
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
@@ -1272,8 +1258,16 @@ class MemoAlarmReceiver : BroadcastReceiver() {
                         val now = System.currentTimeMillis()
 
                         if (targetMemo != null && !targetMemo.isCompleted && MemoTimeEngine.isRecurring(targetMemo)) {
+                            val wasOnToday = MemoTimeEngine.isMemoOnDay(targetMemo, now)
                             val rolledMemo = MemoTimeEngine.advanceMemoToNextCycle(targetMemo, now)
                             LocalMemoStore.updateMemoDirect(context, rolledMemo)
+                            if (wasOnToday) {
+                                com.example.data.local.TodayRecurringCompletionLedger.recordCompletedDirect(
+                                    context = context,
+                                    memoId = targetMemo.id,
+                                    nowMillis = now
+                                )
+                            }
                             if (rolledMemo.reminderOffsetMinutes >= 0) {
                                 MemoAlarmScheduler.scheduleReminder(context, rolledMemo)
                             }

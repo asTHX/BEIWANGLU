@@ -322,8 +322,6 @@ fun FocusAnalyticsScreen(
         if (selectedDayStartMs == todayStartMs) "今日（$fmt）" else fmt
     }
 
-    val immersiveFullscreen = com.example.system.LocalImmersiveFullscreen.current
-
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -332,25 +330,14 @@ fun FocusAnalyticsScreen(
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
-                windowInsets = if (immersiveFullscreen) {
-                    androidx.compose.foundation.layout.WindowInsets.displayCutout
-                } else {
-                    TopAppBarDefaults.windowInsets
-                },
+                windowInsets = com.example.system.atelierTopBarWindowInsets(),
                 modifier = Modifier.atelierHorizonGlow(intensity = 0.55f, fadeToBottom = true),
                 title = {
-                    Column {
-                        Text(
-                            text = "FOCUS TELEMETRY",
-                            style = ChronoTypography.eyebrowCode,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = "学情统计与时间轴",
-                            style = EmphasizedTypography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "学情统计与时间轴",
+                        style = EmphasizedTypography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 },
                 navigationIcon = {
                     IconButton(
@@ -559,7 +546,7 @@ fun FocusAnalyticsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "TOTAL FOCUS · 累计专注",
+                                            text = "累计专注",
                                             style = ChronoTypography.eyebrowCode,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -611,7 +598,7 @@ fun FocusAnalyticsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 BentoMetricSubTile(
-                                    eyebrow = "ROUNDS",
+                                    eyebrow = "轮次",
                                     title = "完成轮次",
                                     value = "$completedRounds",
                                     unit = "轮",
@@ -620,7 +607,7 @@ fun FocusAnalyticsScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 BentoMetricSubTile(
-                                    eyebrow = "COMPLETION",
+                                    eyebrow = "完成率",
                                     title = "专注成功率",
                                     value = successRateText,
                                     unit = "",
@@ -689,18 +676,11 @@ fun FocusAnalyticsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "FOCUS TIMELINE",
-                                    style = ChronoTypography.eyebrowCode,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "$selectedDateDisplay · 专注时间轴",
-                                    style = EmphasizedTypography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                            Text(
+                                text = "$selectedDateDisplay · 专注时间轴",
+                                style = EmphasizedTypography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                             if (timelineSessions.isNotEmpty()) {
                                 ChronoBadge(
                                     text = "${timelineSessions.size} 条",
@@ -1041,6 +1021,7 @@ private fun BackfillOfflineStudyBottomSheet(
             }
         }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1051,11 +1032,6 @@ private fun BackfillOfflineStudyBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "BACKFILL STUDY LOG",
-                    style = ChronoTypography.eyebrowCode,
-                    color = MaterialTheme.colorScheme.primary
-                )
                 Text(
                     text = "补录线下自习记录",
                     style = EmphasizedTypography.headlineSmall,

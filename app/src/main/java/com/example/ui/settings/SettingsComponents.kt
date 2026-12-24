@@ -82,8 +82,8 @@ internal fun SettingsSheetDragBar() {
  */
 @Composable
 internal fun AtelierSettingsGroupHeader(
-    eyebrow: String,
     title: String,
+    eyebrow: String = "",
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -93,11 +93,13 @@ internal fun AtelierSettingsGroupHeader(
             .padding(top = 14.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(
-            text = eyebrow,
-            style = ChronoTypography.eyebrowCode,
-            color = MaterialTheme.colorScheme.primary
-        )
+        if (eyebrow.isNotBlank()) {
+            Text(
+                text = eyebrow,
+                style = ChronoTypography.eyebrowCode,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
         Text(
             text = title,
             style = EmphasizedTypography.titleSmall,
@@ -747,6 +749,7 @@ internal fun <T> MinimalistOptionPickerSheet(
         tonalElevation = 0.dp,
         dragHandle = { SettingsSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -148,7 +148,6 @@ internal fun SettingsAppearancePage(
 
     SettingsSubPageContainer(testTag = "settings_subpage_appearance") {
         AtelierSettingsGroupHeader(
-            eyebrow = "DISPLAY & TONE",
             title = "明暗模式与动态取色"
         )
         AtelierSettingsGroupCard {
@@ -172,7 +171,6 @@ internal fun SettingsAppearancePage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "PAPER-INK STUDIO",
             title = "纸墨护眼主题快选"
         )
         AtelierSettingsGroupCard {
@@ -286,7 +284,6 @@ internal fun SettingsAppearancePage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "SCREEN & DENSITY",
             title = "屏幕显示与密度"
         )
         AtelierSettingsGroupCard {
@@ -322,7 +319,6 @@ internal fun SettingsHomeTodoPage(
 ) {
     SettingsSubPageContainer(testTag = "settings_subpage_home_todo") {
         AtelierSettingsGroupHeader(
-            eyebrow = "ORDER & DASHBOARD",
             title = "首页模块与排序"
         )
         AtelierSettingsGroupCard {
@@ -388,7 +384,6 @@ internal fun SettingsHomeTodoPage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "DAILY CHECK-IN",
             title = "每日打卡行为"
         )
         AtelierSettingsGroupCard {
@@ -428,7 +423,6 @@ internal fun SettingsRemindersPage(
 
     SettingsSubPageContainer(testTag = "settings_subpage_reminders") {
         AtelierSettingsGroupHeader(
-            eyebrow = "GRADIENT & DEFAULTS",
             title = "DDL 多级梯度与新建默认"
         )
         AtelierSettingsGroupCard {
@@ -468,7 +462,6 @@ internal fun SettingsRemindersPage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "NOTIFICATION CHANNELS",
             title = "每日推送与常驻看板"
         )
         AtelierSettingsGroupCard {
@@ -504,7 +497,6 @@ internal fun SettingsFocusCalendarPage(
 ) {
     SettingsSubPageContainer(testTag = "settings_subpage_focus_calendar") {
         AtelierSettingsGroupHeader(
-            eyebrow = "FOCUS RHYTHM",
             title = "番茄专注默认节奏"
         )
         AtelierSettingsGroupCard {
@@ -516,7 +508,6 @@ internal fun SettingsFocusCalendarPage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "ACADEMIC CALENDAR",
             title = "学期教学周历"
         )
         AtelierSettingsGroupCard {
@@ -605,7 +596,6 @@ internal fun SettingsPermissionsWidgetsPage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "BACKGROUND GUARDIAN",
             title = "系统级提醒保活权限"
         )
         AtelierSettingsGroupCard {
@@ -642,7 +632,6 @@ internal fun SettingsPermissionsWidgetsPage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "WIDGETS & ONGOING BAR",
             title = "桌面小组件与常驻通知"
         )
         AtelierSettingsGroupCard {
@@ -701,7 +690,6 @@ internal fun SettingsDataMaintenancePage(
         // Optional Real Google Cloud Account Sync Section
         if (onSignInCloudAccount != null || onSignOutCloudAccount != null) {
             AtelierSettingsGroupHeader(
-                eyebrow = "CLOUD ACCOUNT SYNC",
                 title = "云端账号同步"
             )
             AtelierSettingsGroupCard {
@@ -805,7 +793,6 @@ internal fun SettingsDataMaintenancePage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "LOCAL BACKUP & RESTORE",
             title = "离线 JSON 备份与迁移"
         )
         AtelierSettingsGroupCard {
@@ -849,7 +836,6 @@ internal fun SettingsDataMaintenancePage(
         }
 
         AtelierSettingsGroupHeader(
-            eyebrow = "STORAGE MAINTENANCE",
             title = "分类与归档清理"
         )
         AtelierSettingsGroupCard {

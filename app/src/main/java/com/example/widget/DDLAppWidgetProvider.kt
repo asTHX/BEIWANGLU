@@ -252,12 +252,12 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
             val minWidthDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 280) ?: 280
             val minHeightDp = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140) ?: 140
 
-            // Adaptive secondary row budget preventing squishing/clipping at compact launcher heights
+            // Adaptive secondary row budget tuned for 2x3 / 4x2 / 4x3 launcher grids
             val maxSecondaryRows = when {
-                minHeightDp < 105 -> 0   // Compact 4x1 strip: header + spotlight only
-                minHeightDp < 155 -> 1   // Tight 4x2: header + spotlight + 1 row
-                minHeightDp < 195 -> 2   // Standard 4x2+: header + spotlight + 2 rows
-                minHeightDp < 245 -> 3   // Expanded 4x3: header + spotlight + 3 rows
+                minHeightDp < 96 -> 0    // Compact 4x1 strip: header + spotlight only
+                minHeightDp < 134 -> 1   // Tight 4x2: header + spotlight + 1 row
+                minHeightDp < 174 -> 2   // Standard 2x3 / 4x2+: header + spotlight + 2 rows
+                minHeightDp < 216 -> 3   // Expanded 2x3+ / 4x3: header + spotlight + 3 rows
                 else -> 4                // Tall 4x4+: header + spotlight + 4 rows
             }
 

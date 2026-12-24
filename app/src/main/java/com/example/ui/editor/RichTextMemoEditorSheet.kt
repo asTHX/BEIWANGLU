@@ -1,7 +1,5 @@
 package com.example.ui.editor
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -98,7 +97,9 @@ import com.example.system.MemoTimeEngine
 import com.example.system.ParsedCampusNotice
 import com.example.system.SmartDdlReminderConfig
 import com.example.system.SyncDialogImmersiveSystemBars
+import com.example.ui.components.AtelierDatePickerDialog
 import com.example.ui.components.AtelierTag
+import com.example.ui.components.AtelierTimePickerDialog
 import com.example.ui.components.FullscreenImageViewerDialog
 import com.example.ui.components.MinimalistToggleSwitch
 import com.example.ui.components.atelierHorizonGlow
@@ -414,49 +415,25 @@ fun RichTextMemoEditorSheet(
         }
     }
 
+    var activePickerInitialMs by remember { mutableLongStateOf(0L) }
+    var activePickerDateOnly by remember { mutableStateOf(false) }
+    var activePickerIsStartBound by remember { mutableStateOf(false) }
+    var activePickerOnSelected by remember { mutableStateOf<((Long) -> Unit)?>(null) }
+    var activePickerStep by remember { mutableStateOf<String?>(null) } // "DATE" or "TIME"
+    var activePickerChosenYmd by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
+
     fun pickDateTime(
         initialMs: Long,
         dateOnly: Boolean,
         isStartBound: Boolean = false,
         onSelected: (Long) -> Unit
     ) {
-        val cal = Calendar.getInstance().apply {
-            timeInMillis = if (initialMs > 0L) initialMs else System.currentTimeMillis() + 3600_000L
-        }
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                if (dateOnly) {
-                    val pickedCal = Calendar.getInstance().apply {
-                        if (isStartBound) {
-                            set(year, month, dayOfMonth, 0, 0, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        } else {
-                            set(year, month, dayOfMonth, 23, 59, 59)
-                            set(Calendar.MILLISECOND, 999)
-                        }
-                    }
-                    onSelected(pickedCal.timeInMillis)
-                } else {
-                    TimePickerDialog(
-                        context,
-                        { _, hourOfDay, minute ->
-                            val pickedCal = Calendar.getInstance().apply {
-                                set(year, month, dayOfMonth, hourOfDay, minute, 0)
-                                set(Calendar.MILLISECOND, 0)
-                            }
-                            onSelected(pickedCal.timeInMillis)
-                        },
-                        cal.get(Calendar.HOUR_OF_DAY),
-                        cal.get(Calendar.MINUTE),
-                        true
-                    ).show()
-                }
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
+        activePickerInitialMs = if (initialMs > 0L) initialMs else System.currentTimeMillis() + 3600_000L
+        activePickerDateOnly = dateOnly
+        activePickerIsStartBound = isStartBound
+        activePickerOnSelected = onSelected
+        activePickerChosenYmd = null
+        activePickerStep = "DATE"
     }
 
     fun submitMemo() {
@@ -554,13 +531,7 @@ fun RichTextMemoEditorSheet(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
                         .atelierHorizonGlow(intensity = 0.75f, fadeToBottom = true)
-                        .then(
-                            if (immersiveFullscreen) {
-                                Modifier.displayCutoutPadding()
-                            } else {
-                                Modifier.statusBarsPadding()
-                            }
-                        )
+                        .windowInsetsPadding(com.example.system.atelierTopBarWindowInsets())
                 ) {
                     Row(
                         modifier = Modifier
@@ -582,19 +553,12 @@ fun RichTextMemoEditorSheet(
                             )
                         }
 
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = if (initialMemo == null) "NEW NOTE" else "EDIT NOTE",
-                                style = ChronoTypography.eyebrowCode,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = if (initialMemo == null) "新建备忘" else "编辑备忘",
-                                style = EmphasizedTypography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.testTag("editor_header_title")
-                            )
-                        }
+                        Text(
+                            text = if (initialMemo == null) "新建备忘" else "编辑备忘",
+                            style = EmphasizedTypography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("editor_header_title")
+                        )
 
                         Button(
                             onClick = {
@@ -962,7 +926,7 @@ fun RichTextMemoEditorSheet(
                     }
 
                     // 3. Chrono Schedule & Deadline Card
-                    EditorGroupCard(eyebrow = "SCHEDULE · 时间安排") {
+                    EditorGroupCard(eyebrow = "时间安排") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             Row(
                                 modifier = Modifier
@@ -1211,7 +1175,7 @@ fun RichTextMemoEditorSheet(
                     }
 
                     // 4. DDL Gradient Reminder Studio Card
-                    EditorGroupCard(eyebrow = "DDL GUARDIAN · 提醒方式") {
+                    EditorGroupCard(eyebrow = "提醒方式") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             val baseReminderLabel = REMINDER_OFFSETS.firstOrNull {
                                 it.first == reminderOffsetMinutes
@@ -1371,7 +1335,7 @@ fun RichTextMemoEditorSheet(
                     }
 
                     // 5. Repeat, Priority & Location Card
-                    EditorGroupCard(eyebrow = "ATTRIBUTES · 标签属性") {
+                    EditorGroupCard(eyebrow = "标签属性") {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             if (hasDeadline) {
                                 Row(
@@ -1643,6 +1607,67 @@ fun RichTextMemoEditorSheet(
             onNoticeInputChange = { noticeRawInput = it },
             onApplyParsed = { parsed -> applyParsedNotice(parsed) },
             onDismiss = { showNoticeExtractDialog = false }
+        )
+    }
+
+    if (activePickerStep == "DATE") {
+        AtelierDatePickerDialog(
+            initialMillis = activePickerInitialMs,
+            title = if (activePickerIsStartBound) "选择开始日期" else "选择截止日期",
+            confirmLabel = if (activePickerDateOnly) "确认" else "下一步",
+            onDismissRequest = {
+                activePickerStep = null
+                activePickerOnSelected = null
+            },
+            onConfirm = { year, month, day ->
+                if (activePickerDateOnly) {
+                    val pickedCal = Calendar.getInstance().apply {
+                        if (activePickerIsStartBound) {
+                            set(year, month, day, 0, 0, 0)
+                            set(Calendar.MILLISECOND, 0)
+                        } else {
+                            set(year, month, day, 23, 59, 59)
+                            set(Calendar.MILLISECOND, 999)
+                        }
+                    }
+                    val callback = activePickerOnSelected
+                    activePickerStep = null
+                    activePickerOnSelected = null
+                    callback?.invoke(pickedCal.timeInMillis)
+                } else {
+                    activePickerChosenYmd = Triple(year, month, day)
+                    activePickerStep = "TIME"
+                }
+            }
+        )
+    }
+
+    if (activePickerStep == "TIME" && activePickerChosenYmd != null) {
+        val (year, month, day) = activePickerChosenYmd!!
+        val initCal = remember(activePickerInitialMs) {
+            Calendar.getInstance().apply { timeInMillis = activePickerInitialMs }
+        }
+        AtelierTimePickerDialog(
+            initialHour = initCal.get(Calendar.HOUR_OF_DAY),
+            initialMinute = initCal.get(Calendar.MINUTE),
+            title = if (activePickerIsStartBound) "选择开始时间" else "选择截止时间",
+            confirmLabel = "确认",
+            onDismissRequest = {
+                activePickerStep = null
+                activePickerChosenYmd = null
+                activePickerOnSelected = null
+            },
+            onConfirm = { hour, minute ->
+                val pickedCal = Calendar.getInstance().apply {
+                    set(year, month, day, hour, minute, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val callback = activePickerOnSelected
+                activePickerStep = null
+                activePickerChosenYmd = null
+                activePickerOnSelected = null
+                callback?.invoke(pickedCal.timeInMillis)
+            }
         )
     }
 }

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -182,6 +183,7 @@ fun ImmersiveFocusClockOverlay(
     val isAppDark = CampusDepth.isDarkTheme()
 
     var isLandscape by rememberSaveable { mutableStateOf(false) }
+    var hasForcedLandscape by rememberSaveable { mutableStateOf(false) }
     var hapticTickEnabled by rememberSaveable { mutableStateOf(false) }
     var usePaperSyncSurface by rememberSaveable { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
@@ -196,10 +198,15 @@ fun ImmersiveFocusClockOverlay(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Keep screen awake & hide system bars cleanly while immersive clock is open;
-    // register active state with MainActivity so onResume/onWindowFocusChanged/rotation never restore bars,
-    // and on exit strictly respect the global immersive fullscreen preference instead of forcing show().
+    // record initial screen orientation so exiting from landscape ALWAYS restores portrait
+    // (or the original orientation) before releasing back to initialRequestedOrientation.
     DisposableEffect(activity) {
         val window = activity?.window
+        val initialConfigOrientation = activity?.resources?.configuration?.orientation
+            ?: Configuration.ORIENTATION_PORTRAIT
+        val initialRequestedOrientation = activity?.requestedOrientation
+            ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
         setImmersiveClockActive(true)
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (window != null) {
@@ -210,10 +217,32 @@ fun ImmersiveFocusClockOverlay(
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             setImmersiveClockActive(false)
             if (window != null) {
-                applyImmersiveSystemBars(window, enabled = keepBarsHiddenOnExit)
+                enforceImmersiveSystemBars(window, enabled = keepBarsHiddenOnExit) {
+                    keepBarsHiddenOnExit
+                }
             }
-            if (activity != null && !activity.isChangingConfigurations) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (activity != null && !activity.isChangingConfigurations && !activity.isFinishing && !activity.isDestroyed) {
+                val restoreOrientation = if (initialConfigOrientation == Configuration.ORIENTATION_LANDSCAPE) {
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+                activity.requestedOrientation = restoreOrientation
+                val decorView = window?.decorView
+                if (decorView != null) {
+                    decorView.postDelayed({
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            activity.requestedOrientation = initialRequestedOrientation
+                            activity.window?.let { win ->
+                                enforceImmersiveSystemBars(win, enabled = keepBarsHiddenOnExit) {
+                                    keepBarsHiddenOnExit
+                                }
+                            }
+                        }
+                    }, 150L)
+                } else {
+                    activity.requestedOrientation = initialRequestedOrientation
+                }
             }
         }
     }
@@ -233,13 +262,20 @@ fun ImmersiveFocusClockOverlay(
 
     // Apply requested landscape/portrait orientation smoothly and re-enforce hidden bars after rotation settles
     LaunchedEffect(activity, isLandscape, configuration.orientation) {
-        val targetOrientation = if (isLandscape) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        if (activity != null && activity.requestedOrientation != targetOrientation) {
-            activity.requestedOrientation = targetOrientation
+        if (activity != null) {
+            if (isLandscape) {
+                hasForcedLandscape = true
+                if (activity.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            } else if (hasForcedLandscape) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                delay(150L)
+                if (!isLandscape) {
+                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    hasForcedLandscape = false
+                }
+            }
         }
         activity?.window?.let { win ->
             applyImmersiveSystemBars(win, enabled = true)

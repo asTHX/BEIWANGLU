@@ -194,9 +194,9 @@ fun KeepAliveAndAiScreen(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "ATELIER TOOLBOX",
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
+                        text = "效率工具箱",
+                        style = EmphasizedTypography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "高效学习与排期工坊",
@@ -237,7 +237,7 @@ fun KeepAliveAndAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     ToolboxCompactModuleCard(
-                        eyebrow = "ANTI-STALL",
+                        eyebrow = "破冰起步",
                         icon = Icons.Outlined.AutoAwesome,
                         title = "帮我选一个",
                         subtitle = "拖延破冰 · 随机锁定 25 分钟起步",
@@ -247,7 +247,7 @@ fun KeepAliveAndAiScreen(
                         onClick = { activeModalName = ActiveToolboxModal.PROCRASTINATION_BREAKER.name }
                     )
                     ToolboxCompactModuleCard(
-                        eyebrow = "BLUEPRINTS",
+                        eyebrow = "标准流程",
                         icon = Icons.Outlined.Bookmarks,
                         title = "高频任务模板",
                         subtitle = "复习、论文、实验一键展开排期",
@@ -280,7 +280,7 @@ fun KeepAliveAndAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ToolboxCompactModuleCard(
-                        eyebrow = "ANTI-STALL",
+                        eyebrow = "破冰起步",
                         icon = Icons.Outlined.AutoAwesome,
                         title = "帮我选一个",
                         subtitle = "拖延破冰 · 立刻开干",
@@ -290,7 +290,7 @@ fun KeepAliveAndAiScreen(
                         onClick = { activeModalName = ActiveToolboxModal.PROCRASTINATION_BREAKER.name }
                     )
                     ToolboxCompactModuleCard(
-                        eyebrow = "BLUEPRINTS",
+                        eyebrow = "标准流程",
                         icon = Icons.Outlined.Bookmarks,
                         title = "高频任务模板",
                         subtitle = "阶段排期一键复用",
@@ -357,6 +357,16 @@ fun KeepAliveAndAiScreen(
             onToggleSubtaskSelected = onToggleSubtaskSelected,
             onApplyCategoryToAll = onApplyCategoryToAll,
             onRemoveSubtask = onRemoveSubtask,
+            onSwitchLocalTemplate = { newTemplate ->
+                val goal = successState.sourceGoal.ifBlank { successState.projectTitle }
+                onGenerateBreakdown(
+                    goal,
+                    PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR,
+                    successState.sourceTotalDays,
+                    newTemplate,
+                    DailyEffortIntensity.NORMAL
+                )
+            },
             onImport = { projectTitle ->
                 showPreviewSheet = false
                 activeModalName = ActiveToolboxModal.NONE.name
@@ -474,7 +484,7 @@ private fun DdlWallSpotlightBentoCard(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "COUNTDOWN WALL",
+                            text = "截稿看板",
                             style = ChronoTypography.eyebrowCode,
                             color = accentColor
                         )
@@ -601,7 +611,7 @@ private fun StageBreakdownBentoCard(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "STAGE PLANNER",
+                            text = "里程碑拆解",
                             style = ChronoTypography.eyebrowCode,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -780,11 +790,11 @@ private fun StageBreakdownWorkbenchSheet(
 
     var totalDaysInput by rememberSaveable { mutableIntStateOf(14) }
     var selectedTemplateName by rememberSaveable {
-        mutableStateOf(LocalStudyTemplate.CHAPTER_AUTO.name)
+        mutableStateOf(LocalStudyTemplate.AUTO_DETECT.name)
     }
     val selectedTemplate = remember(selectedTemplateName) {
         LocalStudyTemplate.entries.firstOrNull { it.name == selectedTemplateName }
-            ?: LocalStudyTemplate.CHAPTER_AUTO
+            ?: LocalStudyTemplate.AUTO_DETECT
     }
     var selectedEffortName by rememberSaveable {
         mutableStateOf(DailyEffortIntensity.NORMAL.name)
@@ -810,10 +820,11 @@ private fun StageBreakdownWorkbenchSheet(
     val orderedStyleTemplates = remember(selectedEngine) {
         if (selectedEngine == PlannerEngineMode.SCHEME_A_CLOUD_AI) {
             listOf(
+                LocalStudyTemplate.AUTO_DETECT to "智能识别",
                 LocalStudyTemplate.EXAM_REVIEW to "考试冲刺",
                 LocalStudyTemplate.CODING_PROJECT to "课程大作业",
                 LocalStudyTemplate.PAPER_REPORT to "科研论文",
-                LocalStudyTemplate.CHAPTER_AUTO to "自由目标"
+                LocalStudyTemplate.GENERAL_STUDY to "通用学习"
             )
         } else {
             LocalStudyTemplate.entries.map { it to it.label }
@@ -828,6 +839,7 @@ private fun StageBreakdownWorkbenchSheet(
         tonalElevation = 0.dp,
         dragHandle = { ToolboxSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -845,11 +857,6 @@ private fun StageBreakdownWorkbenchSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "STAGE PLANNER",
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                     Text(
                         text = "阶段任务拆解",
                         style = EmphasizedTypography.headlineSmall,
@@ -1187,17 +1194,28 @@ private fun StageBreakdownWorkbenchSheet(
             }
 
             // Planning style templates strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                orderedStyleTemplates.forEach { (template, displayLabel) ->
-                    ToolboxSelectPill(
-                        label = displayLabel,
-                        selected = selectedTemplate == template,
-                        onClick = { selectedTemplateName = template.name }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    orderedStyleTemplates.forEach { (template, displayLabel) ->
+                        ToolboxSelectPill(
+                            label = displayLabel,
+                            selected = selectedTemplate == template,
+                            onClick = { selectedTemplateName = template.name },
+                            modifier = Modifier.testTag("planner_template_${template.name}")
+                        )
+                    }
+                }
+                if (selectedEngine == PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR) {
+                    Text(
+                        text = selectedTemplate.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
                 }
             }
@@ -1205,10 +1223,17 @@ private fun StageBreakdownWorkbenchSheet(
             AtelierTextField(
                 value = studyGoalInput,
                 onValueChange = { studyGoalInput = it },
-                placeholder = if (selectedEngine == PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR) {
-                    "输入任务或章节（多章节用「、」分隔）"
-                } else {
-                    "输入课程作业、复习重点或科研目标"
+                placeholder = when {
+                    selectedEngine == PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR &&
+                        selectedTemplate == LocalStudyTemplate.CHAPTER_AUTO -> {
+                        "输入多个章节，并用「、」「，」或换行分隔（至少 2 项）"
+                    }
+                    selectedEngine == PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR -> {
+                        "输入课程作业、考试复习目标，或用「、」分隔多章节"
+                    }
+                    else -> {
+                        "输入课程作业、复习重点或科研目标"
+                    }
                 },
                 singleLine = false,
                 minLines = 2,
@@ -1291,7 +1316,9 @@ private fun StageBreakdownWorkbenchSheet(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = CampusShapeTokens.large,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("planner_error_banner")
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
@@ -1306,30 +1333,73 @@ private fun StageBreakdownWorkbenchSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                if (aiPlannerState.needsApiConfig) {
-                                    AtelierOutlinedButton(
-                                        text = "检查 API 配置",
-                                        onClick = { showAiConfigSheet = true },
+                                if (selectedEngine == PlannerEngineMode.SCHEME_A_CLOUD_AI) {
+                                    if (aiPlannerState.needsApiConfig) {
+                                        AtelierOutlinedButton(
+                                            text = "检查 API 配置",
+                                            onClick = { showAiConfigSheet = true },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    AtelierTonalButton(
+                                        text = "改用倒推排期",
+                                        icon = Icons.Filled.Calculate,
+                                        onClick = {
+                                            val fallbackTemplate = if (selectedTemplate == LocalStudyTemplate.CHAPTER_AUTO) {
+                                                LocalStudyTemplate.AUTO_DETECT
+                                            } else {
+                                                selectedTemplate
+                                            }
+                                            selectedEngineName = PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR.name
+                                            selectedTemplateName = fallbackTemplate.name
+                                            onGenerateBreakdown(
+                                                studyGoalInput,
+                                                PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR,
+                                                totalDaysInput,
+                                                fallbackTemplate,
+                                                selectedEffort
+                                            )
+                                        },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         modifier = Modifier.weight(1f)
                                     )
+                                } else {
+                                    AtelierOutlinedButton(
+                                        text = "改用智能识别",
+                                        onClick = {
+                                            selectedTemplateName = LocalStudyTemplate.AUTO_DETECT.name
+                                            onGenerateBreakdown(
+                                                studyGoalInput,
+                                                PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR,
+                                                totalDaysInput,
+                                                LocalStudyTemplate.AUTO_DETECT,
+                                                selectedEffort
+                                            )
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("planner_error_switch_auto_btn")
+                                    )
+                                    AtelierTonalButton(
+                                        text = "改用考试复习",
+                                        onClick = {
+                                            selectedTemplateName = LocalStudyTemplate.EXAM_REVIEW.name
+                                            onGenerateBreakdown(
+                                                studyGoalInput,
+                                                PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR,
+                                                totalDaysInput,
+                                                LocalStudyTemplate.EXAM_REVIEW,
+                                                selectedEffort
+                                            )
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("planner_error_switch_exam_btn")
+                                    )
                                 }
-                                AtelierTonalButton(
-                                    text = "改用倒推排期",
-                                    icon = Icons.Filled.Calculate,
-                                    onClick = {
-                                        selectedEngineName = PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR.name
-                                        onGenerateBreakdown(
-                                            studyGoalInput,
-                                            PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR,
-                                            totalDaysInput,
-                                            selectedTemplate,
-                                            selectedEffort
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1f)
-                                )
                             }
                         }
                     }
@@ -1409,7 +1479,6 @@ private fun StageBreakdownWorkbenchSheet(
     if (showTutorialDialog) {
         AtelierDialog(
             onDismissRequest = { showTutorialDialog = false },
-            eyebrow = "PLANNER GUIDE",
             title = "倒推排期与章节拆解说明",
             actions = {
                 AtelierPrimaryButton(
@@ -1443,6 +1512,7 @@ private fun StageBreakdownPreviewBottomSheet(
     onToggleSubtaskSelected: (Int) -> Unit,
     onApplyCategoryToAll: (String) -> Unit,
     onRemoveSubtask: (Int) -> Unit,
+    onSwitchLocalTemplate: ((LocalStudyTemplate) -> Unit)? = null,
     onImport: (projectTitle: String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1473,6 +1543,7 @@ private fun StageBreakdownPreviewBottomSheet(
         tonalElevation = 0.dp,
         dragHandle = { ToolboxSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1488,11 +1559,6 @@ private fun StageBreakdownPreviewBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "SCHEDULE PREVIEW",
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                     Text(
                         text = "阶段清单预览",
                         style = EmphasizedTypography.headlineSmall,
@@ -1511,6 +1577,57 @@ private fun StageBreakdownPreviewBottomSheet(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
+            }
+
+            if (state.engineUsed == PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR &&
+                state.appliedTemplate != null &&
+                onSwitchLocalTemplate != null
+            ) {
+                val switchableTemplates = remember(state.appliedTemplate) {
+                    buildList {
+                        if (state.appliedTemplate == LocalStudyTemplate.CHAPTER_AUTO) {
+                            add(LocalStudyTemplate.CHAPTER_AUTO)
+                        }
+                        add(LocalStudyTemplate.EXAM_REVIEW)
+                        add(LocalStudyTemplate.CODING_PROJECT)
+                        add(LocalStudyTemplate.PAPER_REPORT)
+                        add(LocalStudyTemplate.GENERAL_STUDY)
+                    }
+                }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.testTag("preview_template_switcher")
+                ) {
+                    Text(
+                        text = if (state.wasAutoDetected) {
+                            "已智能匹配「${state.appliedTemplate.label}」模板（可切换）"
+                        } else {
+                            "当前排期模板：${state.appliedTemplate.label}（可切换）"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        switchableTemplates.forEach { tpl ->
+                            ToolboxSelectPill(
+                                label = tpl.label,
+                                selected = state.appliedTemplate == tpl,
+                                onClick = {
+                                    if (state.appliedTemplate != tpl) {
+                                        onSwitchLocalTemplate(tpl)
+                                    }
+                                },
+                                modifier = Modifier.testTag("preview_switch_template_${tpl.name}")
+                            )
+                        }
+                    }
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

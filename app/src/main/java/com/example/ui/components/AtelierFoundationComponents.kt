@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.system.SyncDialogImmersiveSystemBars
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -637,6 +638,7 @@ fun AtelierBottomSheet(
         },
         modifier = modifier
     ) {
+        SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -683,6 +685,7 @@ fun AtelierDialog(
         onDismissRequest = onDismissRequest,
         properties = properties
     ) {
+        SyncDialogImmersiveSystemBars()
         Surface(
             modifier = modifier
                 .fillMaxWidth()

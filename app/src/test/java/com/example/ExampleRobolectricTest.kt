@@ -141,7 +141,8 @@ class ExampleRobolectricTest {
     )
     val now = startCal.timeInMillis - 15 * 60_000L
     val line = MemoTimeEngine.formatOngoingInboxLine(memo, now)
-    assertTrue(line.startsWith("[20:30开始·距15分钟]"))
+    assertTrue("Expected time prefix first, got: $line", line.startsWith("今天 20:30 · "))
+    assertTrue("Expected long title truncation, got: $line", line.endsWith("…"))
   }
 }
 

@@ -144,6 +144,7 @@ fun AmbientSoundBottomSheet(
         tonalElevation = 0.dp,
         dragHandle = { AtelierSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -514,7 +515,6 @@ fun AmbientSoundBottomSheet(
     renamingTrack?.let { track ->
         AtelierDialog(
             onDismissRequest = { renamingTrack = null },
-            eyebrow = "RENAME TRACK",
             title = "重命名本地音频",
             actions = {
                 TextButton(
@@ -556,7 +556,6 @@ fun AbandonFocusDialog(
 
     AtelierDialog(
         onDismissRequest = onDismiss,
-        eyebrow = "INTERRUPT SESSION",
         title = "放弃本轮专注？",
         actions = {
             TextButton(
@@ -657,7 +656,6 @@ fun StrictModeDistractionDialog(
 ) {
     AtelierDialog(
         onDismissRequest = onDismiss,
-        eyebrow = "STRICT MODE ALERT",
         title = "严格模式分心提醒",
         actions = {
             AtelierPrimaryButton(
@@ -1041,6 +1039,7 @@ fun TaskBindingBottomSheet(
         tonalElevation = 0.dp,
         dragHandle = { AtelierSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1206,6 +1205,7 @@ fun FocusPreferencesBottomSheet(
         tonalElevation = 0.dp,
         dragHandle = { AtelierSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

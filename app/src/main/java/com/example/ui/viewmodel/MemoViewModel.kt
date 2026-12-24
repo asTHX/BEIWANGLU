@@ -5,6 +5,9 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.TodayProgress
+import com.example.data.local.TodayProgressCalculator
+import com.example.data.local.TodayRecurringCompletionLedger
 import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
 import com.example.data.model.PresetCategories
@@ -23,7 +26,9 @@ import com.example.widget.DDLAppWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +37,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -72,10 +78,15 @@ enum class LocalStudyTemplate(
     val defaultCategory: String,
     val description: String
 ) {
+    AUTO_DETECT(
+        label = "智能识别",
+        defaultCategory = "学习计划",
+        description = "根据目标内容自动匹配最合适的阶段拆解模板"
+    ),
     CHAPTER_AUTO(
         label = "章节切分",
         defaultCategory = "课程作业",
-        description = "用顿号或逗号分隔多个章节，自动按周期平摊"
+        description = "用顿号、逗号或换行分隔多个章节，自动按周期平摊"
     ),
     EXAM_REVIEW(
         label = "考试复习",
@@ -91,6 +102,11 @@ enum class LocalStudyTemplate(
         label = "论文报告",
         defaultCategory = "科研实验",
         description = "文献大纲 → 初稿撰写 → 实验图表 → 格式定稿"
+    ),
+    GENERAL_STUDY(
+        label = "学习计划",
+        defaultCategory = "个人",
+        description = "目标拆解 → 核心推进 → 复盘巩固 → 总结验收"
     )
 }
 
@@ -115,6 +131,13 @@ data class SuggestedSubtask(
     val isSelected: Boolean = true
 )
 
+data class MemoSnackbarEvent(
+    val id: Long = System.nanoTime(),
+    val message: String,
+    val actionLabel: String? = null,
+    val isUndoable: Boolean = false
+)
+
 sealed interface AiPlannerState {
     data object Idle : AiPlannerState
     data object Thinking : AiPlannerState
@@ -123,7 +146,11 @@ sealed interface AiPlannerState {
         val summary: String,
         val subtasks: List<SuggestedSubtask>,
         val engineUsed: PlannerEngineMode = PlannerEngineMode.SCHEME_A_CLOUD_AI,
-        val generationToken: Long = System.currentTimeMillis()
+        val generationToken: Long = System.currentTimeMillis(),
+        val appliedTemplate: LocalStudyTemplate? = null,
+        val wasAutoDetected: Boolean = false,
+        val sourceGoal: String = "",
+        val sourceTotalDays: Int = 14
     ) : AiPlannerState
     data class Error(
         val message: String,
@@ -136,13 +163,15 @@ data class HomeDerivedState(
     val urgentDdlList: List<MemoItem> = emptyList(),
     val overdueMemos: List<MemoItem> = emptyList(),
     val todayMemos: List<MemoItem> = emptyList(),
+    val todayProgress: TodayProgress = TodayProgress(),
     val milestoneGroups: List<MilestoneProjectGroup> = emptyList(),
     val sortedFilteredMemos: List<MemoItem> = emptyList()
 )
 
 class MemoViewModel(
     private val repository: MemoRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val recurringLedger: TodayRecurringCompletionLedger? = null
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -165,22 +194,54 @@ class MemoViewModel(
 
     private val _memoSortOrder = MutableStateFlow(MemoSortOrder.BY_DEADLINE)
 
-    private val _snackbarMessage = MutableStateFlow<String?>(null)
-    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+    private val fallbackCompletedRecurringIds = MutableStateFlow<Set<String>>(emptySet())
+    private val completedRecurringIdsToday: StateFlow<Set<String>> =
+        recurringLedger?.completedIdsToday ?: fallbackCompletedRecurringIds.asStateFlow()
+
+    private val _snackbarEvents = Channel<MemoSnackbarEvent>(Channel.BUFFERED)
+    val snackbarEvents: Flow<MemoSnackbarEvent> = _snackbarEvents.receiveAsFlow()
 
     private sealed interface UndoableAction {
         data class RestoreDeletedMemo(val memo: MemoItem) : UndoableAction
-        data class RevertMemoUpdate(val previousMemo: MemoItem, val label: String) : UndoableAction
+        data class RevertMemoUpdate(
+            val previousMemo: MemoItem,
+            val label: String,
+            val recordedRecurringTodayId: String? = null
+        ) : UndoableAction
     }
 
     private var pendingUndoAction: UndoableAction? = null
-    private val _hasUndoableAction = MutableStateFlow(false)
-    val hasUndoableAction: StateFlow<Boolean> = _hasUndoableAction.asStateFlow()
 
     private val _aiPlannerState = MutableStateFlow<AiPlannerState>(AiPlannerState.Idle)
     val aiPlannerState: StateFlow<AiPlannerState> = _aiPlannerState.asStateFlow()
 
     private var hasSyncedAlarmsOnStartup = false
+
+    private fun emitSnackbar(message: String, undoable: Boolean = false) {
+        _snackbarEvents.trySend(
+            MemoSnackbarEvent(
+                message = message,
+                actionLabel = if (undoable) "撤销" else null,
+                isUndoable = undoable
+            )
+        )
+    }
+
+    private fun recordRecurringCompletedToday(memoId: String, nowMillis: Long) {
+        if (recurringLedger != null) {
+            recurringLedger.recordCompleted(memoId, nowMillis)
+        } else {
+            fallbackCompletedRecurringIds.value = fallbackCompletedRecurringIds.value + memoId
+        }
+    }
+
+    private fun removeRecurringCompletedToday(memoId: String, nowMillis: Long) {
+        if (recurringLedger != null) {
+            recurringLedger.removeCompleted(memoId, nowMillis)
+        } else {
+            fallbackCompletedRecurringIds.value = fallbackCompletedRecurringIds.value - memoId
+        }
+    }
 
     val memosState: StateFlow<UiState<List<MemoItem>>> = repository.observeMemos(currentUserId)
         .map<List<MemoItem>, UiState<List<MemoItem>>> { UiState.Success(it) }
@@ -250,8 +311,9 @@ class MemoViewModel(
         memosState,
         filteredMemos,
         _currentTimeMillis,
-        _memoSortOrder
-    ) { state, filtered, nowMs, sortOrder ->
+        _memoSortOrder,
+        completedRecurringIdsToday
+    ) { state, filtered, nowMs, sortOrder, recurringDoneIds ->
         val all = (state as? UiState.Success)?.data ?: emptyList()
         val urgentDdlList = all.filter {
             !it.isCompleted && MemoTimeEngine.effectiveDeadlineMillis(it) > 0L && it.showInCountdown
@@ -286,6 +348,12 @@ class MemoViewModel(
                 .thenByDescending { it.priority }
         )
 
+        val todayProgress = TodayProgressCalculator.computeTodayProgress(
+            allMemos = all,
+            nowMillis = nowMs,
+            completedRecurringIdsToday = recurringDoneIds
+        )
+
         val milestoneGroups = extractMilestoneGroups(all)
 
         val sortedFilteredMemos = when (sortOrder) {
@@ -318,6 +386,7 @@ class MemoViewModel(
             urgentDdlList = urgentDdlList,
             overdueMemos = overdueMemos,
             todayMemos = todayMemos,
+            todayProgress = todayProgress,
             milestoneGroups = milestoneGroups,
             sortedFilteredMemos = sortedFilteredMemos
         )
@@ -333,6 +402,7 @@ class MemoViewModel(
                 delay(30_000L)
                 val now = System.currentTimeMillis()
                 _currentTimeMillis.value = now
+                recurringLedger?.refreshForDay(now)
                 val currentList = (memosState.value as? UiState.Success)?.data.orEmpty()
                 currentList.forEach { memo ->
                     val rolled = MemoTimeEngine.rollRecurringMemoIfNeeded(memo, now)
@@ -368,10 +438,6 @@ class MemoViewModel(
 
     fun selectCalendarDate(dateMillis: Long) {
         _selectedDateMillis.value = normalizeToStartOfDay(dateMillis)
-    }
-
-    fun clearSnackbar() {
-        _snackbarMessage.value = null
     }
 
     fun syncSystemOutputs(context: Context, memos: List<MemoItem>) {
@@ -538,15 +604,17 @@ class MemoViewModel(
                             reminderMode = reminderMode
                         )
                     }
-                    _snackbarMessage.value = buildSaveFeedbackMessage(
-                        prefix = "备忘已保存",
-                        reminderOffsetMinutes = effectiveReminderOffset,
-                        reminderMode = reminderMode,
-                        reminderMillis = normReminder,
-                        smartConfig = if (hasSmartGradient) smartConfig else null
+                    emitSnackbar(
+                        buildSaveFeedbackMessage(
+                            prefix = "备忘已保存",
+                            reminderOffsetMinutes = effectiveReminderOffset,
+                            reminderMode = reminderMode,
+                            reminderMillis = normReminder,
+                            smartConfig = if (hasSmartGradient) smartConfig else null
+                        )
                     )
                 }.onFailure { e ->
-                    _snackbarMessage.value = "保存失败：${e.localizedMessage ?: "请重试"}"
+                    emitSnackbar("保存失败：${e.localizedMessage ?: "请重试"}")
                 }
             } else {
                 val existingMemo = (memosState.value as? UiState.Success)?.data
@@ -605,15 +673,17 @@ class MemoViewModel(
                             reminderMode = reminderMode
                         )
                     }
-                    _snackbarMessage.value = buildSaveFeedbackMessage(
-                        prefix = "备忘已更新",
-                        reminderOffsetMinutes = effectiveReminderOffset,
-                        reminderMode = reminderMode,
-                        reminderMillis = normReminder,
-                        smartConfig = if (hasSmartGradient) smartConfig else null
+                    emitSnackbar(
+                        buildSaveFeedbackMessage(
+                            prefix = "备忘已更新",
+                            reminderOffsetMinutes = effectiveReminderOffset,
+                            reminderMode = reminderMode,
+                            reminderMillis = normReminder,
+                            smartConfig = if (hasSmartGradient) smartConfig else null
+                        )
                     )
                 }.onFailure { e ->
-                    _snackbarMessage.value = "更新失败：${e.localizedMessage}"
+                    emitSnackbar("更新失败：${e.localizedMessage}")
                 }
             }
         }
@@ -654,14 +724,24 @@ class MemoViewModel(
         if (!memo.isCompleted && MemoTimeEngine.isRecurring(memo)) {
             viewModelScope.launch {
                 val now = System.currentTimeMillis()
+                val wasOnToday = MemoTimeEngine.isMemoOnDay(memo, now)
                 val rolledMemo = MemoTimeEngine.advanceMemoToNextCycle(memo, now)
                 repository.updateMemo(rolledMemo).onSuccess {
-                    pendingUndoAction = UndoableAction.RevertMemoUpdate(memo, "已撤销周期顺延，恢复「${memo.title}」原截止时间")
-                    _hasUndoableAction.value = true
+                    if (wasOnToday) {
+                        recordRecurringCompletedToday(memo.id, now)
+                    }
+                    pendingUndoAction = UndoableAction.RevertMemoUpdate(
+                        previousMemo = memo,
+                        label = "已撤销周期顺延，恢复「${memo.title}」原截止时间",
+                        recordedRecurringTodayId = if (wasOnToday) memo.id else null
+                    )
                     if (rolledMemo.reminderOffsetMinutes >= 0) {
                         MemoAlarmScheduler.scheduleReminder(context, rolledMemo)
                     }
-                    _snackbarMessage.value = "已完成本期「${memo.title}」，自动顺延至下周期（${MemoAlarmScheduler.formatDateTime(rolledMemo.deadlineMillis)}）"
+                    emitSnackbar(
+                        message = "已完成本期「${memo.title}」，自动顺延至下周期（${MemoAlarmScheduler.formatDateTime(rolledMemo.deadlineMillis)}）",
+                        undoable = true
+                    )
                 }
             }
             return
@@ -675,15 +755,14 @@ class MemoViewModel(
                         previousMemo = memo,
                         label = "已撤销操作，恢复「${memo.title}」状态"
                     )
-                    _hasUndoableAction.value = true
                     if (nextState) {
                         MemoAlarmScheduler.cancelReminder(context, memo.id)
-                        _snackbarMessage.value = "已完成「${memo.title}」"
+                        emitSnackbar("已完成「${memo.title}」", undoable = true)
                     } else {
                         if (memo.reminderOffsetMinutes >= 0) {
                             MemoAlarmScheduler.scheduleReminder(context, memo.copy(isCompleted = false))
                         }
-                        _snackbarMessage.value = "已恢复待办「${memo.title}」"
+                        emitSnackbar("已恢复待办「${memo.title}」", undoable = true)
                     }
                 }
         }
@@ -694,12 +773,13 @@ class MemoViewModel(
         viewModelScope.launch {
             repository.toggleMemoPin(memo.id, nextPin)
                 .onSuccess {
-                    _hasUndoableAction.value = false
-                    _snackbarMessage.value = if (nextPin) {
-                        "已固定至通知栏常驻展示"
-                    } else {
-                        "已取消通知栏常驻"
-                    }
+                    emitSnackbar(
+                        if (nextPin) {
+                            "已固定至通知栏常驻展示"
+                        } else {
+                            "已取消通知栏常驻"
+                        }
+                    )
                 }
         }
     }
@@ -713,16 +793,16 @@ class MemoViewModel(
 
     fun deleteMemo(context: Context, memo: MemoItem) {
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
             MemoAlarmScheduler.cancelReminder(context, memo.id)
             repository.deleteMemo(memo.id)
                 .onSuccess {
+                    removeRecurringCompletedToday(memo.id, now)
                     pendingUndoAction = UndoableAction.RestoreDeletedMemo(memo)
-                    _hasUndoableAction.value = true
-                    _snackbarMessage.value = "已删除「${memo.title}」"
+                    emitSnackbar("已删除「${memo.title}」", undoable = true)
                 }
                 .onFailure { e ->
-                    _hasUndoableAction.value = false
-                    _snackbarMessage.value = "删除失败：${e.localizedMessage}"
+                    emitSnackbar("删除失败：${e.localizedMessage}")
                 }
         }
     }
@@ -730,8 +810,8 @@ class MemoViewModel(
     fun undoLastAction(context: Context) {
         val action = pendingUndoAction ?: return
         pendingUndoAction = null
-        _hasUndoableAction.value = false
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
             when (action) {
                 is UndoableAction.RestoreDeletedMemo -> {
                     val m = action.memo
@@ -761,18 +841,21 @@ class MemoViewModel(
                         if (!restored.isCompleted && restored.reminderOffsetMinutes >= 0) {
                             MemoAlarmScheduler.scheduleReminder(context, restored)
                         }
-                        _snackbarMessage.value = "已撤销删除，恢复「${m.title}」"
+                        emitSnackbar("已撤销删除，恢复「${m.title}」")
                     }
                 }
                 is UndoableAction.RevertMemoUpdate -> {
                     val prev = action.previousMemo
                     repository.updateMemo(prev).onSuccess {
+                        action.recordedRecurringTodayId?.let { recId ->
+                            removeRecurringCompletedToday(recId, now)
+                        }
                         if (!prev.isCompleted && prev.reminderOffsetMinutes >= 0) {
                             MemoAlarmScheduler.scheduleReminder(context, prev)
                         } else if (prev.isCompleted) {
                             MemoAlarmScheduler.cancelReminder(context, prev.id)
                         }
-                        _snackbarMessage.value = action.label
+                        emitSnackbar(action.label)
                     }
                 }
             }
@@ -785,7 +868,7 @@ class MemoViewModel(
             repository.createCategory(name.trim(), colorHex)
                 .onSuccess {
                     _selectedCategory.value = name.trim()
-                    _snackbarMessage.value = "已添加分类标签「${name.trim()}」"
+                    emitSnackbar("已添加分类标签「${name.trim()}」")
                 }
         }
     }
@@ -797,10 +880,10 @@ class MemoViewModel(
                     if (_selectedCategory.value == category.name) {
                         _selectedCategory.value = "全部"
                     }
-                    _snackbarMessage.value = "已删除分类标签「${category.name}」"
+                    emitSnackbar("已删除分类标签「${category.name}」")
                 }
                 .onFailure { e ->
-                    _snackbarMessage.value = "删除标签失败：${e.localizedMessage ?: "请重试"}"
+                    emitSnackbar("删除标签失败：${e.localizedMessage ?: "请重试"}")
                 }
         }
     }
@@ -809,14 +892,16 @@ class MemoViewModel(
         viewModelScope.launch {
             repository.restoreDefaultCategories()
                 .onSuccess { restoredCount ->
-                    _snackbarMessage.value = if (restoredCount > 0) {
-                        "已恢复 $restoredCount 个默认分类标签"
-                    } else {
-                        "默认分类标签已全部存在，无需恢复"
-                    }
+                    emitSnackbar(
+                        if (restoredCount > 0) {
+                            "已恢复 $restoredCount 个默认分类标签"
+                        } else {
+                            "默认分类标签已全部存在，无需恢复"
+                        }
+                    )
                 }
                 .onFailure { e ->
-                    _snackbarMessage.value = "恢复默认标签失败：${e.localizedMessage ?: "请重试"}"
+                    emitSnackbar("恢复默认标签失败：${e.localizedMessage ?: "请重试"}")
                 }
         }
     }
@@ -836,7 +921,6 @@ class MemoViewModel(
             val updated = MemoTimeEngine.shiftMemoSchedule(memo, newDeadline, now)
             repository.updateMemo(updated).onSuccess {
                 pendingUndoAction = UndoableAction.RevertMemoUpdate(memo, "已撤销顺延，恢复「${memo.title}」原截止时间")
-                _hasUndoableAction.value = true
                 if (!updated.isCompleted && updated.reminderOffsetMinutes >= 0) {
                     MemoAlarmScheduler.scheduleReminder(context, updated)
                 }
@@ -845,7 +929,10 @@ class MemoViewModel(
                     hoursOffset % 24 == 0 -> "${hoursOffset / 24} 天"
                     else -> "$hoursOffset 小时"
                 }
-                _snackbarMessage.value = "已顺延 $label 至 ${MemoAlarmScheduler.formatDateTime(updated.deadlineMillis)}"
+                emitSnackbar(
+                    message = "已顺延 $label 至 ${MemoAlarmScheduler.formatDateTime(updated.deadlineMillis)}",
+                    undoable = true
+                )
             }
         }
     }
@@ -856,11 +943,13 @@ class MemoViewModel(
             val updated = MemoTimeEngine.shiftMemoSchedule(memo, newDeadline, now)
             repository.updateMemo(updated).onSuccess {
                 pendingUndoAction = UndoableAction.RevertMemoUpdate(memo, "已撤销顺延，恢复「${memo.title}」原截止时间")
-                _hasUndoableAction.value = true
                 if (!updated.isCompleted && updated.reminderOffsetMinutes >= 0) {
                     MemoAlarmScheduler.scheduleReminder(context, updated)
                 }
-                _snackbarMessage.value = "已顺延至 ${MemoAlarmScheduler.formatDateTime(updated.deadlineMillis)}"
+                emitSnackbar(
+                    message = "已顺延至 ${MemoAlarmScheduler.formatDateTime(updated.deadlineMillis)}",
+                    undoable = true
+                )
             }
         }
     }
@@ -892,15 +981,13 @@ class MemoViewModel(
                     MemoAlarmScheduler.scheduleReminder(context, updated)
                 }
             }
-            _hasUndoableAction.value = false
-            _snackbarMessage.value = "已将 ${overdueMemos.size} 项逾期任务顺延至明天同一时段"
+            emitSnackbar("已将 ${overdueMemos.size} 项逾期任务顺延至明天同一时段")
         }
     }
 
     fun clearCompletedMemos(context: Context, completedMemos: List<MemoItem>) {
         if (completedMemos.isEmpty()) {
-            _hasUndoableAction.value = false
-            _snackbarMessage.value = "当前没有已完成的归档事项需要清理"
+            emitSnackbar("当前没有已完成的归档事项需要清理")
             return
         }
         viewModelScope.launch {
@@ -908,8 +995,7 @@ class MemoViewModel(
                 MemoAlarmScheduler.cancelReminder(context, memo.id)
                 repository.deleteMemo(memo.id)
             }
-            _hasUndoableAction.value = false
-            _snackbarMessage.value = "已清理 ${completedMemos.size} 项已完成事项，释放存储空间"
+            emitSnackbar("已清理 ${completedMemos.size} 项已完成事项，释放存储空间")
         }
     }
 
@@ -922,8 +1008,13 @@ class MemoViewModel(
             memos.forEach { memo ->
                 if (!memo.isCompleted) {
                     if (MemoTimeEngine.isRecurring(memo)) {
+                        val wasOnToday = MemoTimeEngine.isMemoOnDay(memo, now)
                         val rolled = MemoTimeEngine.advanceMemoToNextCycle(memo, now)
-                        repository.updateMemo(rolled)
+                        repository.updateMemo(rolled).onSuccess {
+                            if (wasOnToday) {
+                                recordRecurringCompletedToday(memo.id, now)
+                            }
+                        }
                         if (rolled.reminderOffsetMinutes >= 0) {
                             MemoAlarmScheduler.scheduleReminder(context, rolled)
                         }
@@ -935,18 +1026,19 @@ class MemoViewModel(
                     }
                 }
             }
-            _hasUndoableAction.value = false
-            _snackbarMessage.value = when {
-                rolledCount > 0 && completedCount > 0 -> {
-                    "已完成 $completedCount 项待办，另有 $rolledCount 项周期日程已自动顺延至下周期"
+            emitSnackbar(
+                when {
+                    rolledCount > 0 && completedCount > 0 -> {
+                        "已完成 $completedCount 项待办，另有 $rolledCount 项周期日程已自动顺延至下周期"
+                    }
+                    rolledCount > 0 -> {
+                        "已完成本期 $rolledCount 项周期日程，并自动顺延至下周期"
+                    }
+                    else -> {
+                        "已批量完成 ${memos.size} 项待办"
+                    }
                 }
-                rolledCount > 0 -> {
-                    "已完成本期 $rolledCount 项周期日程，并自动顺延至下周期"
-                }
-                else -> {
-                    "已批量完成 ${memos.size} 项待办"
-                }
-            }
+            )
         }
     }
 
@@ -965,20 +1057,20 @@ class MemoViewModel(
                     MemoAlarmScheduler.scheduleReminder(context, updated)
                 }
             }
-            _hasUndoableAction.value = false
-            _snackbarMessage.value = "已将选中的 ${memos.size} 项待办顺延 1 天"
+            emitSnackbar("已将选中的 ${memos.size} 项待办顺延 1 天")
         }
     }
 
     fun batchDeleteMemos(context: Context, memos: List<MemoItem>) {
         if (memos.isEmpty()) return
         viewModelScope.launch {
+            val now = System.currentTimeMillis()
             memos.forEach { memo ->
                 MemoAlarmScheduler.cancelReminder(context, memo.id)
                 repository.deleteMemo(memo.id)
+                removeRecurringCompletedToday(memo.id, now)
             }
-            _hasUndoableAction.value = false
-            _snackbarMessage.value = "已批量删除 ${memos.size} 项备忘"
+            emitSnackbar("已批量删除 ${memos.size} 项备忘")
         }
     }
 
@@ -992,16 +1084,16 @@ class MemoViewModel(
                 .onSuccess { (memoCount, catCount, focusCount) ->
                     val currentMemos = (memosState.value as? UiState.Success)?.data ?: emptyList()
                     MemoAlarmScheduler.rescheduleAllActiveReminders(context, currentMemos)
-                    _snackbarMessage.value = "恢复成功：已导入 $memoCount 条备忘、$catCount 个分类与 $focusCount 条专注记录"
+                    emitSnackbar("恢复成功：已导入 $memoCount 条备忘、$catCount 个分类与 $focusCount 条专注记录")
                 }
                 .onFailure { e ->
-                    _snackbarMessage.value = "恢复失败：请检查备份 JSON 格式是否正确（${e.localizedMessage ?: "解析异常"}）"
+                    emitSnackbar("恢复失败：请检查备份 JSON 格式是否正确（${e.localizedMessage ?: "解析异常"}）")
                 }
         }
     }
 
     fun showMessage(msg: String) {
-        _snackbarMessage.value = msg
+        emitSnackbar(msg)
     }
 
     fun generateStudyBreakdown(
@@ -1048,10 +1140,12 @@ class MemoViewModel(
                     totalDays = safeTotalDays
                 )
                 val styleLabel = when (template) {
+                    LocalStudyTemplate.AUTO_DETECT -> "智能识别"
                     LocalStudyTemplate.EXAM_REVIEW -> "考试冲刺"
                     LocalStudyTemplate.CODING_PROJECT -> "课程大作业"
                     LocalStudyTemplate.PAPER_REPORT -> "科研论文"
-                    LocalStudyTemplate.CHAPTER_AUTO -> "自由目标"
+                    LocalStudyTemplate.CHAPTER_AUTO -> "章节切分"
+                    LocalStudyTemplate.GENERAL_STUDY -> "通用学习"
                 }
 
                 val systemPrompt = """
@@ -1234,28 +1328,62 @@ class MemoViewModel(
     }
 
     /**
-     * Scheme C: Pure-Local Offline DDL Backward Milestone Calculator & Smart Chapter Splitter.
+     * Scheme C: Pure-Local Offline DDL Backward Milestone Calculator & Strict Chapter Splitter.
      * Supports:
-     * 1. Automatic splitting of user-entered chapters/modules (separated by ：/: and 、/，/,/;/newline).
-     * 2. Discipline-specific golden-ratio milestone backward calculation across [totalDays].
+     * 1. Strict chapter splitting when [LocalStudyTemplate.CHAPTER_AUTO] is chosen (requires >= 2 delimiter-separated chapters).
+     * 2. Explicit [LocalStudyTemplate.AUTO_DETECT] that detects multi-chapter lists or bilingual keywords, falling back to generic [LocalStudyTemplate.GENERAL_STUDY] (never silently to CODING_PROJECT).
+     * 3. Explicit discipline-specific golden-ratio milestone templates matching user selection.
      */
     fun buildLocalBackwardBreakdown(
         goalDescription: String,
         totalDays: Int,
         template: LocalStudyTemplate
-    ): AiPlannerState.Success {
+    ): AiPlannerState {
         val raw = goalDescription.trim()
         val safeTotalDays = totalDays.coerceIn(1, 180)
+        val lowerRaw = raw.lowercase(Locale.ROOT)
 
-        // Detect category from text or selected template
-        val detectedCategory = when {
-            raw.contains("考") || raw.contains("复习") || raw.contains("六级") || raw.contains("四级") || raw.contains("真题") -> "考试复习"
-            raw.contains("实验") || raw.contains("论文") || raw.contains("科研") || raw.contains("开题") || raw.contains("文献") -> "科研实验"
-            raw.contains("课设") || raw.contains("代码") || raw.contains("编程") || raw.contains("作业") || raw.contains("大作业") -> "课程作业"
-            else -> template.defaultCategory
+        fun detectTemplateFromKeywords(): LocalStudyTemplate {
+            val examKeywords = listOf(
+                "考", "复习", "六级", "四级", "真题", "期末", "期中", "考研", "测验",
+                "高数", "线代", "概率", "exam", "final", "midterm", "quiz", "review",
+                "algebra", "calculus", "math", "physics", "test"
+            )
+            val paperKeywords = listOf(
+                "实验", "论文", "科研", "开题", "文献", "报告", "调研", "综述",
+                "paper", "thesis", "essay", "report", "lab", "research", "experiment"
+            )
+            val codingKeywords = listOf(
+                "课设", "代码", "编程", "开发", "程序", "算法", "系统", "软件",
+                "前端", "后端", "网页", "coding", "code", "program", "project",
+                "app", "web", "software", "android", "system"
+            )
+            return when {
+                examKeywords.any { lowerRaw.contains(it) } -> LocalStudyTemplate.EXAM_REVIEW
+                paperKeywords.any { lowerRaw.contains(it) } -> LocalStudyTemplate.PAPER_REPORT
+                codingKeywords.any { lowerRaw.contains(it) } -> LocalStudyTemplate.CODING_PROJECT
+                else -> LocalStudyTemplate.GENERAL_STUDY
+            }
         }
 
-        // 1. Check if the user entered a list of chapters/modules
+        fun detectCategoryFor(effective: LocalStudyTemplate): String {
+            return when (effective) {
+                LocalStudyTemplate.EXAM_REVIEW -> "考试复习"
+                LocalStudyTemplate.PAPER_REPORT -> "科研实验"
+                LocalStudyTemplate.CODING_PROJECT -> "课程作业"
+                LocalStudyTemplate.GENERAL_STUDY -> "个人"
+                LocalStudyTemplate.CHAPTER_AUTO, LocalStudyTemplate.AUTO_DETECT -> {
+                    when (detectTemplateFromKeywords()) {
+                        LocalStudyTemplate.EXAM_REVIEW -> "考试复习"
+                        LocalStudyTemplate.PAPER_REPORT -> "科研实验"
+                        LocalStudyTemplate.CODING_PROJECT -> "课程作业"
+                        else -> "课程作业"
+                    }
+                }
+            }
+        }
+
+        // Parse delimiter-separated chapters/modules:
         // e.g. "《操作系统》期末复习：进程调度、死锁银行家算法、虚拟内存页面置换、文件系统"
         val colonSplit = raw.split(Regex("[:：]"), limit = 2)
         val hasPrefix = colonSplit.size == 2 && colonSplit[0].trim().length in 2..28
@@ -1267,10 +1395,11 @@ class MemoViewModel(
             .map { it.replace(Regex("^\\s*([0-9]+[.、）)]|[①②③④⑤⑥⑦⑧⑨⑩]|[-*•])\\s*"), "").trim() }
             .filter { it.length >= 2 }
 
-        if (rawSegments.size >= 2) {
+        fun buildChapterSplitSuccess(wasAuto: Boolean): AiPlannerState.Success {
             val modules = rawSegments.take(8)
             val includeFinalBuffer = modules.size <= 5 && safeTotalDays >= modules.size + 2
             val totalStages = if (includeFinalBuffer) modules.size + 1 else modules.size
+            val chapterCategory = detectCategoryFor(LocalStudyTemplate.CHAPTER_AUTO)
             val subtasks = mutableListOf<SuggestedSubtask>()
 
             modules.forEachIndexed { idx, moduleName ->
@@ -1281,7 +1410,7 @@ class MemoViewModel(
                     SuggestedSubtask(
                         title = "阶段${idx + 1}：${titlePrefix}${moduleName}",
                         content = "完成「$moduleName」核心知识点梳理、配套习题/代码实现与重点复盘（倒推进度 ${(ratio * 100).toInt()}%）。",
-                        category = detectedCategory,
+                        category = chapterCategory,
                         daysFromNow = dayOffset,
                         priority = if (idx >= modules.size - 1) 3L else 2L
                     )
@@ -1294,33 +1423,51 @@ class MemoViewModel(
                     SuggestedSubtask(
                         title = "阶段${modules.size + 1}：${titlePrefix}综合总复盘与终稿定稿",
                         content = "串联全部 ${modules.size} 个模块查漏补缺，完成全真模拟/联调验证并提前归档提交（预留缓冲期）。",
-                        category = detectedCategory,
+                        category = chapterCategory,
                         daysFromNow = safeTotalDays,
                         priority = 3L
                     )
                 )
             }
 
+            val summaryPrefix = if (wasAuto) "已智能匹配「章节切分」" else "已按「章节切分」"
             return AiPlannerState.Success(
                 projectTitle = coursePrefix.ifEmpty { raw.take(24).ifEmpty { "阶段计划" } },
-                summary = "已按 $safeTotalDays 天周期拆解为 ${subtasks.size} 个阶段",
+                summary = "${summaryPrefix}拆解为 ${subtasks.size} 个阶段（共 $safeTotalDays 天）",
                 subtasks = ensureStrictlyIncreasingDays(subtasks, safeTotalDays),
                 engineUsed = PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR,
-                generationToken = System.currentTimeMillis()
+                generationToken = System.currentTimeMillis(),
+                appliedTemplate = LocalStudyTemplate.CHAPTER_AUTO,
+                wasAutoDetected = wasAuto,
+                sourceGoal = raw,
+                sourceTotalDays = safeTotalDays
             )
         }
 
-        // 2. Otherwise use the selected or auto-matched discipline template with golden time weights
-        val cleanGoal = raw.take(26)
-        val effectiveTemplate = if (template == LocalStudyTemplate.CHAPTER_AUTO) {
-            when (detectedCategory) {
-                "考试复习" -> LocalStudyTemplate.EXAM_REVIEW
-                "科研实验" -> LocalStudyTemplate.PAPER_REPORT
-                else -> LocalStudyTemplate.CODING_PROJECT
+        // 1. Strict chapter splitting when CHAPTER_AUTO is selected: NEVER silently fall back to CODING_PROJECT
+        if (template == LocalStudyTemplate.CHAPTER_AUTO) {
+            if (rawSegments.size < 2) {
+                return AiPlannerState.Error(
+                    message = "未检测到多个章节，请用顿号、逗号或换行分隔，或改选下方具体模板（如考试复习）",
+                    needsApiConfig = false
+                )
             }
+            return buildChapterSplitSuccess(wasAuto = false)
+        }
+
+        // 2. AUTO_DETECT checks multi-chapter delimiters first, then bilingual keywords, defaulting to GENERAL_STUDY
+        val wasAutoDetected = template == LocalStudyTemplate.AUTO_DETECT
+        if (wasAutoDetected && rawSegments.size >= 2) {
+            return buildChapterSplitSuccess(wasAuto = true)
+        }
+
+        val effectiveTemplate = if (wasAutoDetected) {
+            detectTemplateFromKeywords()
         } else {
             template
         }
+        val cleanGoal = raw.take(26)
+        val effectiveCategory = detectCategoryFor(effectiveTemplate)
 
         data class StageSpec(val ratio: Double, val titleSuffix: String, val detail: String, val priority: Long)
 
@@ -1338,11 +1485,19 @@ class MemoViewModel(
                 StageSpec(0.85, "测试验证与数据分析", "运行测试用例并导出实验结果截图与对比图表。", 3L),
                 StageSpec(1.00, "实验报告与答辩准备", "排版实验报告、整理源码附件并完成答辩演示自检。", 3L)
             )
-            LocalStudyTemplate.PAPER_REPORT, LocalStudyTemplate.CHAPTER_AUTO -> listOf(
+            LocalStudyTemplate.PAPER_REPORT -> listOf(
                 StageSpec(0.20, "文献调研与提纲拟定", "检索核心文献，提炼核心论点并列出章节提纲。", 2L),
                 StageSpec(0.60, "核心章节与初稿撰写", "完成方法设计、理论推导或主体章节初稿编写。", 3L),
                 StageSpec(0.85, "图表美化与结论补充", "绘制架构图与实验对比数据表，完善引言与结论。", 3L),
                 StageSpec(1.00, "格式校对与终稿提交", "检查引用格式、语言润色并在截止前提交归档。", 3L)
+            )
+            LocalStudyTemplate.GENERAL_STUDY,
+            LocalStudyTemplate.AUTO_DETECT,
+            LocalStudyTemplate.CHAPTER_AUTO -> listOf(
+                StageSpec(0.20, "目标拆解与资料准备", "明确核心交付标准，梳理所需资料并划分阶段清单。", 2L),
+                StageSpec(0.55, "核心内容推进与攻关", "集中精力完成主体任务与关键难点突破。", 3L),
+                StageSpec(0.85, "阶段复盘与查漏补缺", "对照目标逐项自检，补齐薄弱环节与细节打磨。", 3L),
+                StageSpec(1.00, "总结验收与归档收尾", "完成最终整理、复核交付物并按时收尾。", 3L)
             )
         }
 
@@ -1351,18 +1506,27 @@ class MemoViewModel(
             SuggestedSubtask(
                 title = "阶段${idx + 1}：$cleanGoal · ${spec.titleSuffix}",
                 content = spec.detail,
-                category = detectedCategory,
+                category = effectiveCategory,
                 daysFromNow = dayOffset,
                 priority = spec.priority
             )
         }
 
+        val summaryPrefix = if (wasAutoDetected) {
+            "已智能匹配「${effectiveTemplate.label}」"
+        } else {
+            "已按「${effectiveTemplate.label}」"
+        }
         return AiPlannerState.Success(
             projectTitle = cleanGoal.ifEmpty { effectiveTemplate.label },
-            summary = "已按「${effectiveTemplate.label}」拆解为 ${rawTasks.size} 个阶段（共 $safeTotalDays 天）",
+            summary = "${summaryPrefix}拆解为 ${rawTasks.size} 个阶段（共 $safeTotalDays 天）",
             subtasks = ensureStrictlyIncreasingDays(rawTasks, safeTotalDays),
             engineUsed = PlannerEngineMode.SCHEME_C_LOCAL_CALCULATOR,
-            generationToken = System.currentTimeMillis()
+            generationToken = System.currentTimeMillis(),
+            appliedTemplate = effectiveTemplate,
+            wasAutoDetected = wasAutoDetected,
+            sourceGoal = raw,
+            sourceTotalDays = safeTotalDays
         )
     }
 
@@ -1394,7 +1558,7 @@ class MemoViewModel(
     ) {
         val selectedSubtasks = subtasks.filter { it.isSelected }
         if (selectedSubtasks.isEmpty()) {
-            _snackbarMessage.value = "请至少勾选 1 项阶段子任务"
+            emitSnackbar("请至少勾选 1 项阶段子任务")
             return
         }
         viewModelScope.launch {
@@ -1463,7 +1627,7 @@ class MemoViewModel(
                     }
                 }
             }
-            _snackbarMessage.value = "已导入「$cleanProjectTitle」共 ${selectedSubtasks.size} 项阶段待办"
+            emitSnackbar("已导入「$cleanProjectTitle」共 ${selectedSubtasks.size} 项阶段待办")
             _aiPlannerState.value = AiPlannerState.Idle
         }
     }
@@ -1507,7 +1671,7 @@ class MemoViewModel(
                 isPinnedToNotification = false,
                 priority = 1L
             )
-            _snackbarMessage.value = "已生成示例大学课程 DDL 与富文本备忘！"
+            emitSnackbar("已生成示例大学课程 DDL 与富文本备忘！")
         }
     }
 

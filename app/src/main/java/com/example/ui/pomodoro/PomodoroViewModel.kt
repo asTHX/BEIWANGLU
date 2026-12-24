@@ -165,4 +165,11 @@ class PomodoroViewModel : ViewModel() {
     fun deleteFocusSession(context: Context, sessionId: String) {
         PomodoroTimerEngine.deleteFocusSession(context, sessionId)
     }
+
+    override fun onCleared() {
+        if (!PomodoroTimerEngine.state.value.isRunning) {
+            com.example.system.PomodoroAmbientAudioController.releaseAllImmediate()
+        }
+        super.onCleared()
+    }
 }

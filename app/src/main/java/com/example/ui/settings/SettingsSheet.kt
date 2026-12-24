@@ -59,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -152,7 +153,6 @@ data class AppPreferencesState(
     val defaultReminderMode: String = "NOTIFICATION",
     val defaultPomodoroMinutes: Int = 25,
     val enableOngoingNotification: Boolean = true,
-    val confirmBeforeComplete: Boolean = false,
     val requireManualCheckForDaily: Boolean = false
 ) {
     companion object {
@@ -173,7 +173,6 @@ data class AppPreferencesState(
                 defaultReminderMode = prefs.getString("pref_default_reminder_mode", "NOTIFICATION") ?: "NOTIFICATION",
                 defaultPomodoroMinutes = prefs.getInt("pref_default_pomodoro_minutes", 25),
                 enableOngoingNotification = prefs.getBoolean("pref_enable_ongoing_notification", true),
-                confirmBeforeComplete = prefs.getBoolean("pref_confirm_before_complete", false),
                 requireManualCheckForDaily = prefs.getBoolean("pref_require_manual_check_for_daily", false)
             )
         }
@@ -194,7 +193,6 @@ data class AppPreferencesState(
                 .putString("pref_default_reminder_mode", state.defaultReminderMode)
                 .putInt("pref_default_pomodoro_minutes", state.defaultPomodoroMinutes)
                 .putBoolean("pref_enable_ongoing_notification", state.enableOngoingNotification)
-                .putBoolean("pref_confirm_before_complete", state.confirmBeforeComplete)
                 .putBoolean("pref_require_manual_check_for_daily", state.requireManualCheckForDaily)
                 .apply()
         }
@@ -222,6 +220,7 @@ fun SettingsMenuSheet(
     onSignInCloudAccount: (() -> Unit)? = null,
     onSignOutCloudAccount: (() -> Unit)? = null,
     onShowMessage: (String) -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -367,13 +366,12 @@ fun SettingsMenuSheet(
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surface,
+                snackbarHost = {
+                    com.example.AtelierSnackbarHost(hostState = snackbarHostState)
+                },
                 topBar = {
                     TopAppBar(
-                        windowInsets = if (preferences.immersiveFullscreen) {
-                            androidx.compose.foundation.layout.WindowInsets.displayCutout
-                        } else {
-                            TopAppBarDefaults.windowInsets
-                        },
+                        windowInsets = com.example.system.atelierTopBarWindowInsets(),
                         navigationIcon = {
                             IconButton(
                                 onClick = handleNavigateBack,
@@ -467,7 +465,6 @@ fun SettingsMenuSheet(
                                     )
 
                                     AtelierSettingsGroupHeader(
-                                        eyebrow = "APPEARANCE & DISPLAY",
                                         title = "外观与界面"
                                     )
                                     AtelierSettingsGroupCard {
@@ -491,7 +488,6 @@ fun SettingsMenuSheet(
                                     }
 
                                     AtelierSettingsGroupHeader(
-                                        eyebrow = "SCHEDULE & INTELLIGENCE",
                                         title = "排期、提醒与智能"
                                     )
                                     AtelierSettingsGroupCard {
@@ -530,7 +526,6 @@ fun SettingsMenuSheet(
                                     }
 
                                     AtelierSettingsGroupHeader(
-                                        eyebrow = "GUARDIAN & DATA",
                                         title = "权限、云同步与维护"
                                     )
                                     AtelierSettingsGroupCard {
@@ -592,7 +587,7 @@ fun SettingsMenuSheet(
                                                     modifier = Modifier.size(15.dp)
                                                 )
                                                 Text(
-                                                    text = "学途备忘录 v2.5.0 · 关于与设计说明",
+                                                    text = "学途备忘录 v${com.example.BuildConfig.VERSION_NAME} · 关于与设计说明",
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -892,7 +887,6 @@ fun SettingsMenuSheet(
     if (showClearCompletedConfirm) {
         AtelierDialog(
             onDismissRequest = { showClearCompletedConfirm = false },
-            eyebrow = "ARCHIVE CLEANUP",
             title = "确认清理已完成事项",
             actions = {
                 AtelierOutlinedButton(
@@ -930,7 +924,6 @@ fun SettingsMenuSheet(
     if (showRestoreDialog) {
         AtelierDialog(
             onDismissRequest = { showRestoreDialog = false },
-            eyebrow = "CLIPBOARD RESTORE",
             title = "粘贴 JSON 备份恢复",
             actions = {
                 AtelierOutlinedButton(
@@ -981,8 +974,8 @@ fun SettingsMenuSheet(
     if (showAboutDialog) {
         AtelierDialog(
             onDismissRequest = { showAboutDialog = false },
-            eyebrow = "CHRONO-PAPER ATELIER",
-            title = "学途备忘录 v2.5.0",
+            eyebrow = "纸墨工坊",
+            title = "学途备忘录 v${com.example.BuildConfig.VERSION_NAME}",
             actions = {
                 AtelierPrimaryButton(
                     text = "关闭",
@@ -1051,7 +1044,7 @@ private fun SettingsAtelierHeroSummaryCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "WORKSPACE & PALETTE",
+                        text = "当前外观",
                         style = ChronoTypography.eyebrowCode,
                         color = scheme.primary
                     )

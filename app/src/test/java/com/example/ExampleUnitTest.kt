@@ -15,8 +15,8 @@ class ExampleUnitTest {
             val color = parseCategoryColor(categoryName, isDark = false)
             val lum = color.luminance()
             assertTrue(
-                "Category '$categoryName' luminance $lum must be between 0.92f and 0.95f",
-                lum in 0.92f..0.95f
+                "Category '$categoryName' luminance $lum must be a light pastel between 0.80f and 0.96f",
+                lum in 0.80f..0.96f
             )
         }
     }

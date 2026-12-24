@@ -63,11 +63,11 @@ internal object WidgetThemeRenderer {
             selectedPalette.colorScheme(isDark)
         }
 
-        val surfaceBase = colorScheme.surfaceContainerLowest.toArgb()
+        val surfaceBase = colorScheme.surfaceContainer.toArgb()
         val spotlightBase = if (isDark) {
             colorScheme.surfaceContainerHigh.toArgb()
         } else {
-            colorScheme.surfaceContainer.toArgb()
+            colorScheme.surfaceContainerLowest.toArgb()
         }
         val primaryText = colorScheme.onSurface.toArgb()
         val secondaryText = colorScheme.onSurfaceVariant.toArgb()
@@ -75,20 +75,20 @@ internal object WidgetThemeRenderer {
         val outlineVariant = colorScheme.outlineVariant.toArgb()
         val errorColor = colorScheme.error.toArgb()
 
-        // Translucent card (~90% in dark mode for wallpaper harmony, ~94% in light paper mode)
-        val cardFill = ColorUtils.setAlphaComponent(surfaceBase, if (isDark) 0xE6 else 0xF0)
+        // High-opacity paper-feel card (>=97% alpha) prevents desktop wallpaper dots from bleeding through
+        val cardFill = ColorUtils.setAlphaComponent(surfaceBase, if (isDark) 0xF7 else 0xFA)
         val cardBorder = ColorUtils.setAlphaComponent(
-            if (isDark) primaryText else outlineVariant,
-            if (isDark) 0x22 else 0x5C
+            outlineVariant,
+            if (isDark) 0x54 else 0x78
         )
-        val spotlightFill = ColorUtils.setAlphaComponent(spotlightBase, if (isDark) 0xD9 else 0xE8)
+        val spotlightFill = ColorUtils.setAlphaComponent(spotlightBase, if (isDark) 0xF5 else 0xFC)
         val spotlightBorder = ColorUtils.setAlphaComponent(
-            if (isDark) primaryText else outlineVariant,
-            if (isDark) 0x16 else 0x33
+            outlineVariant,
+            if (isDark) 0x36 else 0x4D
         )
         val addBtnBg = ColorUtils.setAlphaComponent(accent, if (isDark) 0x2E else 0x22)
-        val checkSpotlightTint = ColorUtils.setAlphaComponent(accent, if (isDark) 0xE6 else 0xE0)
-        val checkRowTint = ColorUtils.setAlphaComponent(secondaryText, if (isDark) 0xC8 else 0xB8)
+        val checkSpotlightTint = ColorUtils.setAlphaComponent(accent, if (isDark) 0xEB else 0xE6)
+        val checkRowTint = ColorUtils.setAlphaComponent(secondaryText, if (isDark) 0xD0 else 0xC2)
 
         return WidgetThemePalette(
             isDark = isDark,

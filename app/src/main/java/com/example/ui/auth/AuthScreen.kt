@@ -52,7 +52,12 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.example.ui.components.AtelierDialog
 import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.theme.CampusDepth
@@ -69,6 +74,25 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+
+const val GMS_UNAVAILABLE_MESSAGE =
+    "当前设备未安装 Google Play 服务，无法云同步；数据已安全保存在本地，可使用离线 JSON 备份"
+
+fun isGooglePlayServicesAvailable(context: Context): Boolean {
+    val gmsResult = runCatching {
+        val cls = Class.forName("com.google.android.gms.common.GoogleApiAvailability")
+        val instance = cls.getMethod("getInstance").invoke(null)
+        val statusCode = cls.getMethod("isGooglePlayServicesAvailable", Context::class.java)
+            .invoke(instance, context) as Int
+        statusCode == 0
+    }.getOrNull()
+    if (gmsResult != null) return gmsResult
+
+    return runCatching {
+        val pkgInfo = context.packageManager.getPackageInfo("com.google.android.gms", 0)
+        pkgInfo.applicationInfo?.enabled != false
+    }.getOrDefault(false)
+}
 
 private fun getGoogleWebClientId(context: Context): String? =
     context.getString(R.string.default_web_client_id).trim().takeIf { it.isNotEmpty() }
@@ -126,9 +150,13 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
+    if (!isGooglePlayServicesAvailable(context)) {
+        onAuthError(GMS_UNAVAILABLE_MESSAGE)
+        return
+    }
     val clientId = getGoogleWebClientId(context)
     if (clientId == null) {
-        onAuthError("未配置 Google 登录，缺少 default_web_client_id")
+        onAuthError("未配置 Google 登录服务；数据已安全保存在本地，可使用离线 JSON 备份")
         return
     }
 
@@ -152,14 +180,50 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(authCredential).await()
                 onAuthSuccess()
             } else {
-                onAuthError("凭证类型不匹配，请重试")
+                onAuthError("凭证类型不匹配，请稍后重试")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: GetCredentialUnsupportedException) {
+            Log.w("Auth", "Credential Manager unsupported (likely missing GMS)", e)
+            onAuthError(GMS_UNAVAILABLE_MESSAGE)
+        } catch (e: GetCredentialProviderConfigurationException) {
+            Log.w("Auth", "Credential provider missing (likely missing GMS)", e)
+            onAuthError(GMS_UNAVAILABLE_MESSAGE)
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credential available", e)
+            if (!isGooglePlayServicesAvailable(context)) {
+                onAuthError(GMS_UNAVAILABLE_MESSAGE)
+            } else {
+                onAuthError("当前设备暂无可用的 Google 账号，请先在系统设置中登录 Google 账号，或使用离线 JSON 备份")
+            }
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Google Sign-In credential error", e)
+            val msgLower = e.message.orEmpty().lowercase()
+            if (!isGooglePlayServicesAvailable(context) ||
+                msgLower.contains("provider") ||
+                msgLower.contains("gms") ||
+                msgLower.contains("play services") ||
+                msgLower.contains("unavailable") ||
+                msgLower.contains("not supported")
+            ) {
+                onAuthError(GMS_UNAVAILABLE_MESSAGE)
+            } else {
+                onAuthError("Google 登录暂时不可用，数据已安全保存在本地，可使用离线 JSON 备份")
+            }
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google 登录失败，请重试")
+            val msgLower = e.message.orEmpty().lowercase()
+            if (!isGooglePlayServicesAvailable(context) ||
+                msgLower.contains("gms") ||
+                msgLower.contains("play services") ||
+                msgLower.contains("provider")
+            ) {
+                onAuthError(GMS_UNAVAILABLE_MESSAGE)
+            } else {
+                onAuthError(e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Google 登录失败，数据已安全保存在本地")
+            }
         }
     }
 }
@@ -237,14 +301,6 @@ fun AuthScreen(
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = "CHRONO-PAPER ATELIER",
-                    style = ChronoTypography.eyebrowCode,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
                     text = "学途备忘录",
@@ -367,6 +423,26 @@ fun AuthScreen(
                     )
                 }
             }
+        }
+    }
+
+    errorMessage?.let { msg ->
+        AtelierDialog(
+            onDismissRequest = { errorMessage = null },
+            title = "无法开启云同步",
+            actions = {
+                AtelierPrimaryButton(
+                    text = "知道了",
+                    onClick = { errorMessage = null },
+                    modifier = Modifier.testTag("auth_error_dialog_confirm_btn")
+                )
+            }
+        ) {
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

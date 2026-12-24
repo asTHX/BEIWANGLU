@@ -87,6 +87,8 @@ object AmbientNoiseSynthesizer {
     private var targetVolume: Float = 0.65f
 
     private var audioThread: Thread? = null
+    @Volatile
+    private var activeTrack: AudioTrack? = null
     private val lock = Any()
 
     fun isPlaying(): Boolean = playing && !stopping
@@ -126,6 +128,34 @@ object AmbientNoiseSynthesizer {
         }
     }
 
+    /**
+     * Immediately stops and releases the active [AudioTrack] and worker thread without waiting
+     * for the 500ms fade-out ramp. Used during lifecycle teardown (Service.onDestroy / ViewModel.onCleared).
+     */
+    fun releaseImmediate() {
+        val threadToInterrupt: Thread?
+        val trackToRelease: AudioTrack?
+        synchronized(lock) {
+            playing = false
+            stopping = false
+            threadToInterrupt = audioThread
+            audioThread = null
+            trackToRelease = activeTrack
+            activeTrack = null
+        }
+        threadToInterrupt?.interrupt()
+        if (trackToRelease != null) {
+            runCatching {
+                if (trackToRelease.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                    trackToRelease.pause()
+                    trackToRelease.flush()
+                    trackToRelease.stop()
+                }
+            }
+            runCatching { trackToRelease.release() }
+        }
+    }
+
     private fun runSynthesisLoop() {
         val minBufBytes = AudioTrack.getMinBufferSize(
             SAMPLE_RATE,
@@ -156,6 +186,9 @@ object AmbientNoiseSynthesizer {
             playing = false
             stopping = false
             return
+        }
+        synchronized(lock) {
+            activeTrack = track
         }
 
         val pcmBuffer = ShortArray(CHUNK_FRAMES * 2)
@@ -415,6 +448,7 @@ object AmbientNoiseSynthesizer {
         } catch (e: Exception) {
             Log.w(TAG, "Ambient audio synthesis interrupted", e)
         } finally {
+            var shouldReleaseHere = false
             synchronized(lock) {
                 if (stopping) {
                     stopping = false
@@ -422,14 +456,20 @@ object AmbientNoiseSynthesizer {
                 if (audioThread === Thread.currentThread()) {
                     audioThread = null
                 }
-            }
-            runCatching {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                    track.pause()
-                    track.flush()
-                    track.stop()
+                if (activeTrack === track) {
+                    activeTrack = null
+                    shouldReleaseHere = true
                 }
-                track.release()
+            }
+            if (shouldReleaseHere) {
+                runCatching {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.pause()
+                        track.flush()
+                        track.stop()
+                    }
+                    track.release()
+                }
             }
         }
     }
@@ -613,6 +653,15 @@ object PomodoroAmbientAudioController {
                 stopLocalMediaPlayerImmediate()
             }
         }
+    }
+
+    /**
+     * Immediately stops and releases both procedural [AudioTrack] and local [MediaPlayer]
+     * resources without fade-out delay (used in lifecycle teardown hooks).
+     */
+    fun releaseAllImmediate() {
+        AmbientNoiseSynthesizer.releaseImmediate()
+        stopLocalMediaPlayerImmediate()
     }
 
     private fun stopLocalMediaPlayerImmediate() {

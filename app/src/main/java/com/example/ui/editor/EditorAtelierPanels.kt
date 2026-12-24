@@ -458,7 +458,6 @@ internal fun EditorReminderPickerDialog(
 ) {
     AtelierDialog(
         onDismissRequest = onDismiss,
-        eyebrow = "REMINDER OFFSET",
         title = "选择提醒时间",
         actions = {
             TextButton(
@@ -528,7 +527,6 @@ internal fun EditorRepeatPickerDialog(
 ) {
     AtelierDialog(
         onDismissRequest = onDismiss,
-        eyebrow = "RECURRENCE RULE",
         title = "选择重复周期",
         actions = {
             TextButton(
@@ -595,7 +593,6 @@ internal fun EditorCategoryManagerDialog(
 ) {
     AtelierDialog(
         onDismissRequest = onDismiss,
-        eyebrow = "CATEGORIES · 标签管理",
         title = "管理分类标签",
         actions = {
             TextButton(
@@ -718,7 +715,6 @@ internal fun EditorNoticeExtractDialog(
 
     AtelierDialog(
         onDismissRequest = { if (!isAiExtracting) onDismiss() },
-        eyebrow = "SMART NOTICE PARSER",
         title = "群通知智能提取 DDL",
         actions = {
             TextButton(

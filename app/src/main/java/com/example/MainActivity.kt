@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,8 +21,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -48,6 +52,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -106,6 +111,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,24 +129,30 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.example.data.local.LocalMemoStore
+import com.example.data.local.TodayRecurringCompletionLedger
 import com.example.data.model.MemoItem
 import com.example.data.repository.MemoRepository
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.flow.collectLatest
 import com.example.system.DDLNotificationHelper
 import com.example.system.LocalImmersiveClockStateSetter
 import com.example.system.LocalImmersiveFullscreen
 import com.example.system.PomodoroForegroundService
 import com.example.system.WeChatBannerMessage
 import com.example.system.applyImmersiveSystemBars
+import com.example.system.atelierTopBarWindowInsets
 import com.example.system.configureAppCheck
 import com.example.system.enforceImmersiveSystemBars
 import com.example.ui.assistant.KeepAliveAndAiScreen
@@ -326,6 +338,9 @@ class MainActivity : ComponentActivity() {
                             appPrefs = updated
                             AppPreferencesState.save(themePrefs, updated)
                             DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
+                        },
+                        onSyncSystemBars = {
+                            enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
                         }
                     )
                 }
@@ -345,7 +360,8 @@ fun AppRoot(
     onConsumePendingFocusMemo: () -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
     onToggleDarkMode: () -> Unit,
-    onSelectPalette: (CampusPalette) -> Unit = {}
+    onSelectPalette: (CampusPalette) -> Unit = {},
+    onSyncSystemBars: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -365,6 +381,7 @@ fun AppRoot(
         )
     }
     var isCloudSyncBusy by remember { mutableStateOf(false) }
+    var cloudAuthErrorDialogMessage by remember { mutableStateOf<String?>(null) }
 
     val activeUserId = cloudUserUid ?: LocalMemoStore.LOCAL_USER_ID
 
@@ -387,7 +404,7 @@ fun AppRoot(
                     },
                     onAuthError = { err ->
                         isCloudSyncBusy = false
-                        notify(err)
+                        cloudAuthErrorDialogMessage = err
                     },
                     scope = scope,
                     onAuthCancelled = {
@@ -420,8 +437,29 @@ fun AppRoot(
         onConsumePendingFocusMemo = onConsumePendingFocusMemo,
         onUpdateAppPreferences = onUpdateAppPreferences,
         onToggleDarkMode = onToggleDarkMode,
-        onSelectPalette = onSelectPalette
+        onSelectPalette = onSelectPalette,
+        onSyncSystemBars = onSyncSystemBars
     )
+
+    cloudAuthErrorDialogMessage?.let { errorMsg ->
+        AtelierDialog(
+            onDismissRequest = { cloudAuthErrorDialogMessage = null },
+            title = "无法开启云同步",
+            actions = {
+                com.example.ui.components.AtelierPrimaryButton(
+                    text = "知道了",
+                    onClick = { cloudAuthErrorDialogMessage = null },
+                    modifier = Modifier.testTag("cloud_auth_error_confirm_btn")
+                )
+            }
+        ) {
+            Text(
+                text = errorMsg,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -441,7 +479,8 @@ fun AuthenticatedCampusDDLApp(
     onConsumePendingFocusMemo: () -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
     onToggleDarkMode: () -> Unit,
-    onSelectPalette: (CampusPalette) -> Unit = {}
+    onSelectPalette: (CampusPalette) -> Unit = {},
+    onSyncSystemBars: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -462,7 +501,8 @@ fun AuthenticatedCampusDDLApp(
                     }
                 }.getOrNull()
                 val localStore = LocalMemoStore(app)
-                MemoViewModel(MemoRepository(db, localStore), currentUserId)
+                val recurringLedger = TodayRecurringCompletionLedger.getInstance(app)
+                MemoViewModel(MemoRepository(db, localStore), currentUserId, recurringLedger)
             }
         }
     )
@@ -482,10 +522,15 @@ fun AuthenticatedCampusDDLApp(
     val categories by viewModel.categoriesState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val currentTimeMillis by viewModel.currentTimeMillis.collectAsStateWithLifecycle()
-    val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
-    val hasUndoableAction by viewModel.hasUndoableAction.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainNavTab.HOME) }
+    var tabTransitionDirection by rememberSaveable { mutableIntStateOf(1) }
+    val navigateToTab: (MainNavTab) -> Unit = { target ->
+        if (target != currentTab) {
+            tabTransitionDirection = if (target.ordinal > currentTab.ordinal) 1 else -1
+            currentTab = target
+        }
+    }
     var isEditorOpen by rememberSaveable { mutableStateOf(false) }
     var openEditorWithNlp by rememberSaveable { mutableStateOf(false) }
     var editingMemoId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -515,12 +560,46 @@ fun AuthenticatedCampusDDLApp(
         }
     }
 
+    var notificationsEnabled by remember {
+        mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+    }
+    var dismissedNotificationBanner by rememberSaveable { mutableStateOf(false) }
+    val openNotificationSettings = remember(context) {
+        {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+            }
+            runCatching {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                }
+            }
+            Unit
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> pomodoroViewModel.onAppBackgrounded(context)
-                Lifecycle.Event.ON_RESUME -> pomodoroViewModel.onAppForegrounded(context)
+                Lifecycle.Event.ON_RESUME -> {
+                    pomodoroViewModel.onAppForegrounded(context)
+                    notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                }
                 else -> Unit
             }
         }
@@ -530,7 +609,7 @@ fun AuthenticatedCampusDDLApp(
 
     LaunchedEffect(openPomodoroTabTrigger) {
         if (openPomodoroTabTrigger > 0) {
-            currentTab = MainNavTab.POMODORO
+            navigateToTab(MainNavTab.POMODORO)
         }
     }
 
@@ -547,7 +626,9 @@ fun AuthenticatedCampusDDLApp(
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ -> }
+    ) { _ ->
+        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
 
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -574,11 +655,23 @@ fun AuthenticatedCampusDDLApp(
         }
     }
 
-    val snackbarHostState = remember { SnackbarHostState() }
+    val memoSnackbarHostState = remember { SnackbarHostState() }
+    val pomodoroSnackbarHostState = remember { SnackbarHostState() }
+    val settingsSnackbarHostState = remember { SnackbarHostState() }
+    val isSettingsOpenState by rememberUpdatedState(showSettingsSheet)
 
     LaunchedEffect(Unit) {
-        pomodoroViewModel.events.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+        pomodoroViewModel.events.collectLatest { msg ->
+            val targetHost = if (isSettingsOpenState) {
+                settingsSnackbarHostState
+            } else {
+                pomodoroSnackbarHostState
+            }
+            targetHost.currentSnackbarData?.dismiss()
+            targetHost.showSnackbar(
+                message = msg,
+                duration = SnackbarDuration.Short
+            )
         }
     }
 
@@ -593,7 +686,7 @@ fun AuthenticatedCampusDDLApp(
         if (matched != null) {
             pomodoroViewModel.bindMemoTask(matched)
         }
-        currentTab = MainNavTab.POMODORO
+        navigateToTab(MainNavTab.POMODORO)
         onConsumePendingFocusMemo()
     }
     val editingMemo = remember(allMemos, editingMemoId) {
@@ -609,16 +702,20 @@ fun AuthenticatedCampusDDLApp(
         viewModel.syncSystemOutputs(context, loaded.data)
     }
 
-    LaunchedEffect(snackbarMessage) {
-        snackbarMessage?.let { msg ->
-            val canUndo = hasUndoableAction
-            viewModel.clearSnackbar()
-            val result = snackbarHostState.showSnackbar(
-                message = msg,
-                actionLabel = if (canUndo) "撤销" else null,
+    LaunchedEffect(Unit) {
+        viewModel.snackbarEvents.collectLatest { event ->
+            val targetHost = if (isSettingsOpenState) {
+                settingsSnackbarHostState
+            } else {
+                memoSnackbarHostState
+            }
+            targetHost.currentSnackbarData?.dismiss()
+            val result = targetHost.showSnackbar(
+                message = event.message,
+                actionLabel = event.actionLabel,
                 duration = SnackbarDuration.Short
             )
-            if (result == SnackbarResult.ActionPerformed && canUndo) {
+            if (result == SnackbarResult.ActionPerformed && event.isUndoable) {
                 viewModel.undoLastAction(context)
             }
         }
@@ -633,12 +730,20 @@ fun AuthenticatedCampusDDLApp(
 
     if (currentTab != MainNavTab.HOME) {
         BackHandler {
-            currentTab = MainNavTab.HOME
+            navigateToTab(MainNavTab.HOME)
         }
     }
 
+    val isPomodoroRunning by remember(pomodoroViewModel) {
+        pomodoroViewModel.uiState
+            .map { it.isRunning }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val isFocusImmersiveChromeHidden = currentTab == MainNavTab.POMODORO && isPomodoroRunning
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val widthClass = WidthClass.fromWidth(maxWidth)
+        val reducedMotion = com.example.ui.theme.LocalReducedMotion.current
         val openNewMemoEditor = {
             editingMemoId = null
             editorDefaultDeadline = 0L
@@ -650,10 +755,14 @@ fun AuthenticatedCampusDDLApp(
             Box(modifier = Modifier.fillMaxSize()) {
                 if (!isImmersivePomodoroOpen && !showFocusAnalytics) {
                     Row(modifier = Modifier.fillMaxSize()) {
-                        if (widthClass.useNavigationRail) {
+                        AnimatedVisibility(
+                            visible = widthClass.useNavigationRail && !isFocusImmersiveChromeHidden,
+                            enter = fadeIn(tween(com.example.ui.theme.CampusMotion.duration(220, reducedMotion))),
+                            exit = fadeOut(tween(com.example.ui.theme.CampusMotion.duration(180, reducedMotion)))
+                        ) {
                             AtelierNavigationRail(
                                 currentTab = currentTab,
-                                onSelectTab = { currentTab = it },
+                                onSelectTab = navigateToTab,
                                 onNewMemo = openNewMemoEditor
                             )
                         }
@@ -683,20 +792,39 @@ fun AuthenticatedCampusDDLApp(
                                     onOpenPalette = { showPaletteDialog = true },
                                     onOpenSettings = { showSettingsSheet = true },
                                     onOpenWeekCalibrate = { showWeekCalibrateDialog = true },
-                                    onJumpToPomodoro = { currentTab = MainNavTab.POMODORO }
+                                    onJumpToPomodoro = { navigateToTab(MainNavTab.POMODORO) },
+                                    hideActionCluster = isFocusImmersiveChromeHidden
                                 )
                             },
                             bottomBar = {
                                 if (widthClass.isCompact) {
-                                    AtelierFloatingDockBar(
-                                        currentTab = currentTab,
-                                        pomodoroViewModel = pomodoroViewModel,
-                                        onSelectTab = { currentTab = it },
-                                        onNewMemo = openNewMemoEditor
-                                    )
+                                    AnimatedVisibility(
+                                        visible = !isFocusImmersiveChromeHidden,
+                                        enter = fadeIn(
+                                            tween(com.example.ui.theme.CampusMotion.duration(220, reducedMotion))
+                                        ) + expandVertically(expandFrom = Alignment.Bottom),
+                                        exit = fadeOut(
+                                            tween(com.example.ui.theme.CampusMotion.duration(180, reducedMotion))
+                                        ) + shrinkVertically(shrinkTowards = Alignment.Bottom)
+                                    ) {
+                                        AtelierFloatingDockBar(
+                                            currentTab = currentTab,
+                                            pomodoroViewModel = pomodoroViewModel,
+                                            onSelectTab = navigateToTab,
+                                            onNewMemo = openNewMemoEditor
+                                        )
+                                    }
                                 }
                             },
-                            snackbarHost = { AtelierSnackbarHost(hostState = snackbarHostState) }
+                            snackbarHost = {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    AtelierSnackbarHost(hostState = pomodoroSnackbarHostState)
+                                    AtelierSnackbarHost(hostState = memoSnackbarHostState)
+                                }
+                            }
                         ) { innerPadding ->
                             Box(
                                 contentAlignment = Alignment.TopCenter,
@@ -750,6 +878,7 @@ fun AuthenticatedCampusDDLApp(
                                         val isSelected = tab == currentTab
                                         KeepAliveTabSlot(
                                             isSelected = isSelected,
+                                            transitionDirection = tabTransitionDirection,
                                             animateFirstAppear = tab != MainNavTab.HOME,
                                             reducedMotion = reducedMotion
                                         ) {
@@ -771,13 +900,18 @@ fun AuthenticatedCampusDDLApp(
                                                         },
                                                         onStartPomodoroForMemo = { memo ->
                                                             pomodoroViewModel.bindMemoTask(memo)
-                                                            currentTab = MainNavTab.POMODORO
+                                                            navigateToTab(MainNavTab.POMODORO)
                                                         },
                                                         onCreateTodayMemo = {
                                                             editingMemoId = null
                                                             editorDefaultDeadline = 0L
                                                             editorUseExactSlotTime = false
                                                             isEditorOpen = true
+                                                        },
+                                                        showNotificationDeniedBanner = !notificationsEnabled && !dismissedNotificationBanner,
+                                                        onOpenNotificationSettings = openNotificationSettings,
+                                                        onDismissNotificationBanner = {
+                                                            dismissedNotificationBanner = true
                                                         }
                                                     )
                                                 }
@@ -812,7 +946,7 @@ fun AuthenticatedCampusDDLApp(
                                                         },
                                                         onStartPomodoroForMemo = { memo ->
                                                             pomodoroViewModel.bindMemoTask(memo)
-                                                            currentTab = MainNavTab.POMODORO
+                                                            navigateToTab(MainNavTab.POMODORO)
                                                         }
                                                     )
                                                 }
@@ -835,8 +969,8 @@ fun AuthenticatedCampusDDLApp(
                                                         viewModel = viewModel,
                                                         pomodoroViewModel = pomodoroViewModel,
                                                         context = context,
-                                                        onSwitchToHome = { currentTab = MainNavTab.HOME },
-                                                        onSwitchToPomodoro = { currentTab = MainNavTab.POMODORO },
+                                                        onSwitchToHome = { navigateToTab(MainNavTab.HOME) },
+                                                        onSwitchToPomodoro = { navigateToTab(MainNavTab.POMODORO) },
                                                         onOpenMemo = { memo ->
                                                             editingMemoId = memo.id
                                                             editorDefaultDeadline = memo.deadlineMillis
@@ -932,7 +1066,11 @@ fun AuthenticatedCampusDDLApp(
                         { signOut(viewModel::showMessage) }
                     },
                     onShowMessage = viewModel::showMessage,
-                    onDismiss = { showSettingsSheet = false }
+                    snackbarHostState = settingsSnackbarHostState,
+                    onDismiss = {
+                        showSettingsSheet = false
+                        onSyncSystemBars()
+                    }
                 )
             }
 
@@ -954,7 +1092,7 @@ fun AuthenticatedCampusDDLApp(
                 val currentWeekNum = com.example.system.CampusAcademicHelper.getAcademicWeekNumber(context, currentTimeMillis)
                 AtelierDialog(
                     onDismissRequest = { showWeekCalibrateDialog = false },
-                    eyebrow = "ACADEMIC CALENDAR · WK $currentWeekNum",
+                    eyebrow = "第 $currentWeekNum 周",
                     title = "校准当前教学周次",
                     actions = {
                         TextButton(
@@ -1066,13 +1204,7 @@ fun AuthenticatedCampusDDLApp(
             ) + fadeOut(tween(com.example.ui.theme.CampusMotion.duration(com.example.ui.theme.CampusMotion.Micro, reducedMotionOverlay))),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .then(
-                    if (appPreferences.immersiveFullscreen) {
-                        Modifier.displayCutoutPadding()
-                    } else {
-                        Modifier.statusBarsPadding()
-                    }
-                )
+                .windowInsetsPadding(atelierTopBarWindowInsets())
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             activeWeChatBanner?.let { banner ->
@@ -1177,7 +1309,7 @@ private fun WeChatStyleMessagePopupBanner(
  * and 48.dp pill action button for instant "撤销" undo affordances.
  */
 @Composable
-private fun AtelierSnackbarHost(hostState: SnackbarHostState) {
+internal fun AtelierSnackbarHost(hostState: SnackbarHostState) {
     SnackbarHost(
         hostState = hostState,
         modifier = Modifier

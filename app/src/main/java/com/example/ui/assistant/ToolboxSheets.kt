@@ -1,6 +1,5 @@
 package com.example.ui.assistant
 
-import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.snap
@@ -208,6 +207,7 @@ fun DeadlineCountdownWallSheet(
         tonalElevation = 0.dp,
         dragHandle = { ToolboxSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -229,7 +229,7 @@ fun DeadlineCountdownWallSheet(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "DEADLINE RADAR · $academicWeekBadge",
+                        text = academicWeekBadge,
                         style = ChronoTypography.eyebrowCode,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
@@ -395,7 +395,7 @@ private fun rememberDeadlineReadout(
                 primaryNumber = "--",
                 unitLabel = "未设截稿日",
                 statusBadge = "待排期",
-                academicWeekCode = "FLEX",
+                academicWeekCode = "灵活",
                 exactTimeLabel = "点击卡片补充截止时间",
                 urgencyTier = 0
             )
@@ -407,60 +407,62 @@ private fun rememberDeadlineReadout(
             val cal = Calendar.getInstance().apply { timeInMillis = effDeadline }
             val weekday = weekdayNames[(cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
             val exactStr = dateFmt.format(Date(effDeadline))
+            val weekCode = "第 $weekNum 周 · $weekday"
 
             when {
                 diffMillis < 0L -> {
-                    val overdueDays = abs(diffDays)
-                    val overdueHours = ((-diffMillis) / TOOLBOX_HOUR_MS).toInt().coerceAtLeast(1)
-                    if (overdueDays == 0) {
-                        DeadlineReadout(
-                            primaryNumber = "-${overdueHours}H",
-                            unitLabel = "已超时",
-                            statusBadge = "紧急补救",
-                            academicWeekCode = "WK %02d · %s".format(weekNum, weekday),
-                            exactTimeLabel = exactStr,
-                            urgencyTier = 2
-                        )
-                    } else {
-                        DeadlineReadout(
-                            primaryNumber = "$overdueDays",
-                            unitLabel = "已逾期天",
-                            statusBadge = "已逾期",
-                            academicWeekCode = "WK %02d · %s".format(weekNum, weekday),
-                            exactTimeLabel = exactStr,
-                            urgencyTier = 2
-                        )
+                    val overdueMs = -diffMillis
+                    val overdueDays = overdueMs / TOOLBOX_DAY_MS
+                    val overdueHours = (overdueMs % TOOLBOX_DAY_MS) / TOOLBOX_HOUR_MS
+                    val overdueMins = ((overdueMs % TOOLBOX_HOUR_MS) / 60_000L).coerceAtLeast(1L)
+                    val unifiedOverdueLabel = MemoTimeEngine.formatOverdueDuration(overdueMs)
+                    val (numStr, unitStr) = when {
+                        overdueDays > 0L -> "$overdueDays" to "逾期天"
+                        overdueHours > 0L -> "$overdueHours" to "逾期时"
+                        else -> "$overdueMins" to "逾期分"
                     }
+                    DeadlineReadout(
+                        primaryNumber = numStr,
+                        unitLabel = unitStr,
+                        statusBadge = unifiedOverdueLabel,
+                        academicWeekCode = weekCode,
+                        exactTimeLabel = exactStr,
+                        urgencyTier = 2
+                    )
                 }
                 diffDays == 0 -> {
                     val hoursLeft = (diffMillis / TOOLBOX_HOUR_MS).toInt()
                     val minsLeft = ((diffMillis % TOOLBOX_HOUR_MS) / 60_000L).toInt().coerceAtLeast(1)
-                    val numberStr = if (hoursLeft > 0) "${hoursLeft}H" else "${minsLeft}M"
+                    val (numberStr, unitStr) = if (hoursLeft > 0) {
+                        "$hoursLeft" to "剩小时"
+                    } else {
+                        "$minsLeft" to "剩分钟"
+                    }
                     DeadlineReadout(
                         primaryNumber = numberStr,
-                        unitLabel = "今日截稿",
+                        unitLabel = unitStr,
                         statusBadge = "就在今天",
-                        academicWeekCode = "WK %02d · %s".format(weekNum, weekday),
+                        academicWeekCode = weekCode,
                         exactTimeLabel = exactStr,
                         urgencyTier = 2
                     )
                 }
                 diffDays in 1..3 -> {
                     DeadlineReadout(
-                        primaryNumber = "%02d".format(diffDays),
-                        unitLabel = "剩余天数",
+                        primaryNumber = "$diffDays",
+                        unitLabel = "剩余天",
                         statusBadge = "临近冲刺",
-                        academicWeekCode = "WK %02d · %s".format(weekNum, weekday),
+                        academicWeekCode = weekCode,
                         exactTimeLabel = exactStr,
                         urgencyTier = 1
                     )
                 }
                 else -> {
                     DeadlineReadout(
-                        primaryNumber = "%02d".format(diffDays),
-                        unitLabel = "剩余天数",
+                        primaryNumber = "$diffDays",
+                        unitLabel = "剩余天",
                         statusBadge = "稳步推进",
-                        academicWeekCode = "WK %02d · %s".format(weekNum, weekday),
+                        academicWeekCode = weekCode,
                         exactTimeLabel = exactStr,
                         urgencyTier = 0
                     )
@@ -901,6 +903,7 @@ fun ProcrastinationBreakerSheet(
         tonalElevation = 0.dp,
         dragHandle = { ToolboxSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -921,7 +924,7 @@ fun ProcrastinationBreakerSheet(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "DECISION BREAKER · 加权破冰",
+                        text = "加权破冰推荐",
                         style = ChronoTypography.eyebrowCode,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1076,7 +1079,7 @@ fun ProcrastinationBreakerSheet(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
-                                text = "RECOMMENDED NEXT ACTION",
+                                text = "推荐优先推进",
                                 style = ChronoTypography.eyebrowCode,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -1273,6 +1276,7 @@ fun TaskTemplateLibrarySheet(
         tonalElevation = 0.dp,
         dragHandle = { ToolboxSheetDragBar() }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1293,7 +1297,7 @@ fun TaskTemplateLibrarySheet(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "SOP TEMPLATES · ${templates.size} 套模板",
+                        text = "共 ${templates.size} 套模板",
                         style = ChronoTypography.eyebrowCode,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1611,7 +1615,6 @@ private fun TemplateEditorDialog(
 
     AtelierDialog(
         onDismissRequest = onDismiss,
-        eyebrow = if (isCreatingNew) "NEW TEMPLATE" else "EDIT TEMPLATE",
         title = if (isCreatingNew) "新建任务模板" else "编辑模板",
         actions = {
             TextButton(
@@ -1783,9 +1786,11 @@ private fun ApplyTemplateConfigDialog(
         "$fmt · $weekTag"
     }
 
+    var showDeadlineDatePicker by remember { mutableStateOf(false) }
+
     AtelierDialog(
         onDismissRequest = onDismiss,
-        eyebrow = "APPLY TEMPLATE · ${template.steps.size} STEPS",
+        eyebrow = "共 ${template.steps.size} 步",
         title = "应用「${template.title}」",
         actions = {
             TextButton(
@@ -1830,21 +1835,7 @@ private fun ApplyTemplateConfigDialog(
                         .heightIn(min = 50.dp)
                         .clip(MaterialTheme.shapes.medium)
                         .clickable(role = Role.Button) {
-                            val cal = Calendar.getInstance().apply { timeInMillis = targetDeadlineMillis }
-                            DatePickerDialog(
-                                context,
-                                { _, y, m, d ->
-                                    val picked = Calendar.getInstance().apply {
-                                        set(y, m, d, 0, 0, 0)
-                                        set(Calendar.MILLISECOND, 0)
-                                    }.timeInMillis
-                                    val todayStart = MemoViewModel.normalizeToStartOfDay(currentTimeMillis)
-                                    targetDeadlineMillis = picked.coerceAtLeast(todayStart)
-                                },
-                                cal.get(Calendar.YEAR),
-                                cal.get(Calendar.MONTH),
-                                cal.get(Calendar.DAY_OF_MONTH)
-                            ).show()
+                            showDeadlineDatePicker = true
                         }
                         .testTag("apply_template_date_picker")
                 ) {
@@ -1902,6 +1893,24 @@ private fun ApplyTemplateConfigDialog(
                 }
             }
         }
+    }
+
+    if (showDeadlineDatePicker) {
+        com.example.ui.components.AtelierDatePickerDialog(
+            initialMillis = targetDeadlineMillis,
+            title = "选择最终截止日期",
+            confirmLabel = "确认日期",
+            onDismissRequest = { showDeadlineDatePicker = false },
+            onConfirm = { y, m, d ->
+                showDeadlineDatePicker = false
+                val picked = Calendar.getInstance().apply {
+                    set(y, m, d, 0, 0, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val todayStart = MemoViewModel.normalizeToStartOfDay(currentTimeMillis)
+                targetDeadlineMillis = picked.coerceAtLeast(todayStart)
+            }
+        )
     }
 }
 

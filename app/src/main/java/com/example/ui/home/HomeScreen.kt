@@ -1,7 +1,5 @@
 package com.example.ui.home
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -85,16 +83,20 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.data.local.TodayProgressCalculator
+import com.example.data.local.TodayRecurringCompletionLedger
 import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
 import com.example.data.model.RichTextSerializer
 import com.example.system.MemoAlarmScheduler
 import com.example.system.MemoLifecyclePhase
 import com.example.system.MemoTimeEngine
+import com.example.ui.components.AtelierDatePickerDialog
 import com.example.ui.components.AtelierDialog
 import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.AtelierTag
 import com.example.ui.components.AtelierTextField
+import com.example.ui.components.AtelierTimePickerDialog
 import com.example.ui.components.CampusHaptic
 import com.example.ui.components.ChronoBadge
 import com.example.ui.components.FullscreenImageViewerDialog
@@ -132,8 +134,10 @@ fun HomeScreen(
     showCountdownBanner: Boolean = true,
     showTodayTodoCard: Boolean = true,
     showOverdueRescueBanner: Boolean = true,
+    showNotificationDeniedBanner: Boolean = false,
+    onOpenNotificationSettings: () -> Unit = {},
+    onDismissNotificationBanner: () -> Unit = {},
     compactCardMode: Boolean = false,
-    confirmBeforeComplete: Boolean = true,
     memoSortOrder: MemoSortOrder = MemoSortOrder.BY_DEADLINE,
     precomputedHomeState: HomeDerivedState? = null,
     onSearchQueryChange: (String) -> Unit,
@@ -164,10 +168,15 @@ fun HomeScreen(
     var groupByProject by rememberSaveable { mutableStateOf(false) }
     val selectedBatchIds = remember { mutableStateListOf<String>() }
     var pendingBatchDeleteMemos by remember { mutableStateOf<List<MemoItem>>(emptyList()) }
+    var pendingCompleteMemo by remember { mutableStateOf<MemoItem?>(null) }
 
     val handleToggleComplete: (MemoItem) -> Unit = { targetMemo ->
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        onToggleComplete(targetMemo)
+        if (!targetMemo.isCompleted) {
+            pendingCompleteMemo = targetMemo
+        } else {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onToggleComplete(targetMemo)
+        }
     }
 
     val urgentDdlList = precomputedHomeState?.urgentDdlList ?: remember(allMemos, currentTimeMillis) {
@@ -237,6 +246,16 @@ fun HomeScreen(
         )
     }
 
+    val todayProgress = precomputedHomeState?.todayProgress ?: remember(allMemos, currentTimeMillis) {
+        val completedRecurringIds = TodayRecurringCompletionLedger.getInstance(context)
+            .currentIdsForDay(currentTimeMillis)
+        TodayProgressCalculator.computeTodayProgress(
+            allMemos = allMemos,
+            nowMillis = currentTimeMillis,
+            completedRecurringIdsToday = completedRecurringIds
+        )
+    }
+
     val milestoneGroups = precomputedHomeState?.milestoneGroups ?: remember(allMemos) {
         extractMilestoneGroups(allMemos)
     }
@@ -268,8 +287,18 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Hero DDL Radar Cockpit (Horizontal Swipeable Pager)
-        if (showCountdownBanner && urgentDdlList.isNotEmpty()) {
+        // 0. Notification Permission Denied Hint Banner (Dismissible)
+        if (showNotificationDeniedBanner) {
+            item(key = "notification_permission_denied_banner") {
+                NotificationPermissionHintBanner(
+                    onOpenSettings = onOpenNotificationSettings,
+                    onDismiss = onDismissNotificationBanner
+                )
+            }
+        }
+
+        // 1. Hero DDL Radar Cockpit (with integrated overdue rescue strip when overdue tasks exist)
+        if (hasHeroCountdownBanner) {
             item(key = "urgent_ddl_countdown_banner") {
                 UrgentDDLCountdownBanner(
                     urgentMemos = urgentDdlList,
@@ -283,13 +312,17 @@ fun HomeScreen(
                             triggerMillis = memo.deadlineMillis,
                             skipUi = false
                         )
+                    },
+                    overdueMemos = overdueMemos,
+                    showOverdueStrip = showOverdueRescueBanner && overdueMemos.isNotEmpty(),
+                    onPostponeAllOverdue = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onPostponeAllOverdue(overdueMemos)
                     }
                 )
             }
-        }
-
-        // 1.5 Overdue Tasks Rescue Banner
-        if (showOverdueRescueBanner && overdueMemos.isNotEmpty()) {
+        } else if (showOverdueRescueBanner && overdueMemos.isNotEmpty()) {
+            // 1.5 Compact single-line fallback overdue bar when hero radar banner is hidden
             item(key = "overdue_rescue_banner") {
                 OverdueTasksRescueCard(
                     overdueMemos = overdueMemos,
@@ -307,20 +340,10 @@ fun HomeScreen(
             item(key = "today_todo_card_section") {
                 TodayMinimalistHeader(
                     todayMemos = todayMemos,
+                    todayProgress = todayProgress,
                     currentTimeMillis = currentTimeMillis,
                     onItemClick = onEditMemo,
                     onToggleComplete = handleToggleComplete
-                )
-            }
-        }
-
-        // 2.5 Milestone Project / Stage Breakdown Progress Card
-        if (milestoneGroups.isNotEmpty() && !groupByProject) {
-            item(key = "milestone_groups_section") {
-                MilestoneGroupProgressSection(
-                    groups = milestoneGroups,
-                    onToggleStageComplete = handleToggleComplete,
-                    onStageClick = onEditMemo
                 )
             }
         }
@@ -405,7 +428,9 @@ fun HomeScreen(
             item(key = "empty_state") {
                 MinimalistPoeticEmptyState(
                     isSearching = searchQuery.isNotBlank(),
-                    statusFilter = statusFilter
+                    statusFilter = statusFilter,
+                    modifier = Modifier.fillParentMaxHeight(0.68f),
+                    onCreateFirstMemo = onCreateTodayMemo
                 )
             }
         } else {
@@ -499,6 +524,17 @@ fun HomeScreen(
             }
         }
 
+        // 5. Milestone Project / Stage Breakdown Progress Card (placed below main stream so tasks stay above the fold)
+        if (milestoneGroups.isNotEmpty() && !groupByProject) {
+            item(key = "milestone_groups_section") {
+                MilestoneGroupProgressSection(
+                    groups = milestoneGroups,
+                    onToggleStageComplete = handleToggleComplete,
+                    onStageClick = onEditMemo
+                )
+            }
+        }
+
         item(key = "bottom_spacer") {
             Spacer(modifier = Modifier.height(24.dp))
         }
@@ -507,7 +543,6 @@ fun HomeScreen(
     if (showAddCategoryDialog) {
         AtelierDialog(
             onDismissRequest = { showAddCategoryDialog = false },
-            eyebrow = "CATEGORIES · 标签管理",
             title = "管理分类标签",
             actions = {
                 TextButton(
@@ -604,7 +639,7 @@ fun HomeScreen(
     if (pendingBatchDeleteMemos.isNotEmpty()) {
         AtelierDialog(
             onDismissRequest = { pendingBatchDeleteMemos = emptyList() },
-            eyebrow = "BATCH DELETE · ${pendingBatchDeleteMemos.size} ITEMS",
+            eyebrow = "已选 ${pendingBatchDeleteMemos.size} 项",
             title = "确认批量删除",
             actions = {
                 TextButton(
@@ -640,6 +675,54 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+
+    pendingCompleteMemo?.let { memoToComplete ->
+        val isRecurringTask = MemoTimeEngine.isRecurring(memoToComplete)
+        AtelierDialog(
+            onDismissRequest = { pendingCompleteMemo = null },
+            eyebrow = if (isRecurringTask) "周期任务" else null,
+            title = "确认标记为已完成？",
+            actions = {
+                TextButton(
+                    onClick = { pendingCompleteMemo = null },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cancel_complete_memo_btn")
+                ) {
+                    Text("取消", style = EmphasizedTypography.labelLarge)
+                }
+                Button(
+                    onClick = {
+                        pendingCompleteMemo = null
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onToggleComplete(memoToComplete)
+                    },
+                    shape = CampusShapeTokens.pill,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_complete_memo_btn")
+                ) {
+                    Text("确认完成", style = EmphasizedTypography.labelLarge)
+                }
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = memoToComplete.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (isRecurringTask) {
+                    Text(
+                        text = "该事项为周期任务，确认后将计入今日完成进度，并自动顺延至下周期。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }
@@ -935,7 +1018,6 @@ fun SwipeableMemoItemCard(
     if (showDeleteConfirmDialog) {
         AtelierDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
-            eyebrow = "DELETE MEMO",
             title = "确认删除备忘",
             actions = {
                 TextButton(
@@ -1025,32 +1107,8 @@ fun MemoCardContent(
         previousCompleted = memo.isCompleted
     }
 
-    fun pickCustomDateTime(currentMs: Long, onSelected: (Long) -> Unit) {
-        val cal = Calendar.getInstance().apply {
-            timeInMillis = if (currentMs > 0L) currentMs else System.currentTimeMillis() + 3600_000L
-        }
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                TimePickerDialog(
-                    context,
-                    { _, hourOfDay, minute ->
-                        val pickedCal = Calendar.getInstance().apply {
-                            set(year, month, dayOfMonth, hourOfDay, minute, 0)
-                            set(Calendar.MILLISECOND, 0)
-                        }
-                        onSelected(pickedCal.timeInMillis)
-                    },
-                    cal.get(Calendar.HOUR_OF_DAY),
-                    cal.get(Calendar.MINUTE),
-                    true
-                ).show()
-            },
-            cal.get(Calendar.YEAR),
-            cal.get(Calendar.MONTH),
-            cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
-    }
+    var showCustomPostponeDatePicker by remember(memo.id) { mutableStateOf(false) }
+    var customPostponePickedDate by remember(memo.id) { mutableStateOf<Triple<Int, Int, Int>?>(null) }
 
     val spans = remember(memo.styleSpansJson) {
         RichTextSerializer.deserializeSpans(memo.styleSpansJson)
@@ -1222,7 +1280,7 @@ fun MemoCardContent(
 
                                 if (!memo.isCompleted && hasDeadline && (isOverdue || isUrgent24h)) {
                                     ChronoBadge(
-                                        text = if (isOverdue) "已逾期" else timePresentation.statusBadgeText,
+                                        text = timePresentation.statusBadgeText,
                                         containerColor = if (isOverdue) {
                                             MaterialTheme.colorScheme.errorContainer
                                         } else {
@@ -1402,9 +1460,7 @@ fun MemoCardContent(
                                     text = { Text("自定义顺延时间...") },
                                     onClick = {
                                         showPostponeMenu = false
-                                        pickCustomDateTime(if (memo.deadlineMillis > 0L) memo.deadlineMillis else System.currentTimeMillis()) { pickedMs ->
-                                            onPostponeToCustomDeadline(pickedMs)
-                                        }
+                                        showCustomPostponeDatePicker = true
                                     }
                                 )
                             }
@@ -1449,6 +1505,43 @@ fun MemoCardContent(
             images = images,
             initialIndex = index,
             onDismissRequest = { viewingImageIndex = null }
+        )
+    }
+
+    if (showCustomPostponeDatePicker) {
+        val baseMs = if (memo.deadlineMillis > 0L) memo.deadlineMillis else System.currentTimeMillis() + 3600_000L
+        AtelierDatePickerDialog(
+            initialMillis = baseMs,
+            title = "选择顺延日期",
+            confirmLabel = "下一步",
+            onDismissRequest = { showCustomPostponeDatePicker = false },
+            onConfirm = { year, month, day ->
+                showCustomPostponeDatePicker = false
+                customPostponePickedDate = Triple(year, month, day)
+            }
+        )
+    }
+
+    customPostponePickedDate?.let { (year, month, day) ->
+        val baseCal = remember(memo.deadlineMillis) {
+            Calendar.getInstance().apply {
+                timeInMillis = if (memo.deadlineMillis > 0L) memo.deadlineMillis else System.currentTimeMillis() + 3600_000L
+            }
+        }
+        AtelierTimePickerDialog(
+            initialHour = baseCal.get(Calendar.HOUR_OF_DAY),
+            initialMinute = baseCal.get(Calendar.MINUTE),
+            title = "选择顺延时间",
+            confirmLabel = "确认顺延",
+            onDismissRequest = { customPostponePickedDate = null },
+            onConfirm = { hour, minute ->
+                customPostponePickedDate = null
+                val pickedCal = Calendar.getInstance().apply {
+                    set(year, month, day, hour, minute, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                onPostponeToCustomDeadline(pickedCal.timeInMillis)
+            }
         )
     }
 }

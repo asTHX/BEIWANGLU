@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
@@ -26,13 +28,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -86,7 +87,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.MainNavTab
-import com.example.system.LocalImmersiveFullscreen
+import com.example.system.atelierTopBarWindowInsets
 import com.example.ui.components.ChronoBadge
 import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.atelierHorizonGlow
@@ -102,6 +103,8 @@ import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+internal const val ATELIER_TAB_TRANSITION_MS = 200
 
 internal fun MainNavTab.atelierTestTag(): String = when (this) {
     MainNavTab.HOME -> "nav_tab_home"
@@ -155,10 +158,10 @@ fun AtelierEditorialHeader(
     onOpenSettings: () -> Unit,
     onOpenWeekCalibrate: () -> Unit,
     onJumpToPomodoro: () -> Unit,
+    hideActionCluster: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = LocalReducedMotion.current
-    val immersiveFullscreen = LocalImmersiveFullscreen.current
     val showInlineSearch = currentTab == MainNavTab.HOME && isHomeSearchExpanded
 
     val shortMonthDay = remember(currentTimeMillis) {
@@ -171,13 +174,7 @@ fun AtelierEditorialHeader(
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .atelierHorizonGlow(intensity = 0.9f, fadeToBottom = true)
-            .then(
-                if (immersiveFullscreen) {
-                    Modifier.displayCutoutPadding()
-                } else {
-                    Modifier.statusBarsPadding()
-                }
-            )
+            .windowInsetsPadding(atelierTopBarWindowInsets())
     ) {
         AnimatedContent(
             targetState = showInlineSearch,
@@ -302,8 +299,20 @@ fun AtelierEditorialHeader(
                                 if (reducedMotion) {
                                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                                 } else {
-                                    fadeIn(tween(140, easing = CampusMotion.EaseOutCubic)) togetherWith
-                                        fadeOut(tween(60, easing = CampusMotion.EaseInQuick))
+                                    val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                    val spec = tween<Float>(
+                                        durationMillis = ATELIER_TAB_TRANSITION_MS,
+                                        easing = CampusMotion.EaseOutCubic
+                                    )
+                                    val offsetSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                                        durationMillis = ATELIER_TAB_TRANSITION_MS,
+                                        easing = CampusMotion.EaseOutCubic
+                                    )
+                                    (fadeIn(spec) + slideInHorizontally(offsetSpec) { width ->
+                                        dir * (width / 5).coerceIn(24, 72)
+                                    }) togetherWith (fadeOut(spec) + slideOutHorizontally(offsetSpec) { width ->
+                                        -dir * (width / 5).coerceIn(24, 72)
+                                    })
                                 }
                             },
                             label = "atelier_header_title"
@@ -333,68 +342,76 @@ fun AtelierEditorialHeader(
                         }
                     }
 
-                    // Sculpted Action Pill Cluster (soft tonal surface, zero inner seams, 48.dp touch targets)
-                    Surface(
-                        shape = CampusShapeTokens.actionCluster,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                        border = BorderStroke(
-                            width = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
-                        ),
-                        tonalElevation = 0.dp
+                    // Sculpted Action Pill Cluster (gently fades out when Pomodoro focus timer is actively running)
+                    AnimatedVisibility(
+                        visible = !hideActionCluster,
+                        enter = fadeIn(tween(CampusMotion.duration(220, reducedMotion))) +
+                            expandHorizontally(CampusMotion.dockMorphSpring()),
+                        exit = fadeOut(tween(CampusMotion.duration(180, reducedMotion))) +
+                            shrinkHorizontally(CampusMotion.dockMorphSpring())
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .padding(horizontal = 2.dp)
-                                .animateContentSize(CampusMotion.dockMorphSpring())
+                        Surface(
+                            shape = CampusShapeTokens.actionCluster,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                            border = BorderStroke(
+                                width = 0.75.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
+                            ),
+                            tonalElevation = 0.dp
                         ) {
-                            AnimatedVisibility(
-                                visible = currentTab == MainNavTab.HOME,
-                                enter = fadeIn(tween(CampusMotion.duration(110, reducedMotion))) +
-                                    expandHorizontally(CampusMotion.dockMorphSpring()),
-                                exit = fadeOut(tween(CampusMotion.duration(80, reducedMotion))) +
-                                    shrinkHorizontally(CampusMotion.dockMorphSpring())
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .padding(horizontal = 2.dp)
+                                    .animateContentSize(CampusMotion.dockMorphSpring())
                             ) {
+                                AnimatedVisibility(
+                                    visible = currentTab == MainNavTab.HOME,
+                                    enter = fadeIn(tween(CampusMotion.duration(110, reducedMotion))) +
+                                        expandHorizontally(CampusMotion.dockMorphSpring()),
+                                    exit = fadeOut(tween(CampusMotion.duration(80, reducedMotion))) +
+                                        shrinkHorizontally(CampusMotion.dockMorphSpring())
+                                ) {
+                                    IconButton(
+                                        onClick = onExpandSearch,
+                                        modifier = Modifier.testTag("top_bar_search_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Search,
+                                            contentDescription = "搜索备忘",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
                                 IconButton(
-                                    onClick = onExpandSearch,
-                                    modifier = Modifier.testTag("top_bar_search_btn")
+                                    onClick = onOpenPalette,
+                                    modifier = Modifier.testTag("palette_picker_top_btn")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Search,
-                                        contentDescription = "搜索备忘",
+                                        imageVector = Icons.Filled.Palette,
+                                        contentDescription = "主题配色与深浅模式",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                            }
 
-                            IconButton(
-                                onClick = onOpenPalette,
-                                modifier = Modifier.testTag("palette_picker_top_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Palette,
-                                    contentDescription = "主题配色与深浅模式",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            IconButton(
-                                onClick = onOpenSettings,
-                                modifier = Modifier.testTag("top_bar_settings_btn")
-                            ) {
-                                Icon(
-                                    imageVector = if (showSettingsSheet) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                    contentDescription = "个性化与设置菜单",
-                                    tint = if (showSettingsSheet) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                IconButton(
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier.testTag("top_bar_settings_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showSettingsSheet) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                        contentDescription = "个性化与设置菜单",
+                                        tint = if (showSettingsSheet) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -537,13 +554,17 @@ fun AtelierFloatingDockBar(
                 ) {
                     MainNavTab.entries.forEach { tab ->
                         val isSelected = currentTab == tab
+                        val tabColorSpec = tween<Color>(
+                            durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
+                            easing = CampusMotion.EaseOutCubic
+                        )
                         val pillContainerColor by animateColorAsState(
                             targetValue = if (isSelected) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 Color.Transparent
                             },
-                            animationSpec = CampusMotion.effectsDefault(),
+                            animationSpec = tabColorSpec,
                             label = "dock_pill_bg_${tab.name}"
                         )
                         val pillContentColor by animateColorAsState(
@@ -552,7 +573,7 @@ fun AtelierFloatingDockBar(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            animationSpec = CampusMotion.effectsDefault(),
+                            animationSpec = tabColorSpec,
                             label = "dock_pill_fg_${tab.name}"
                         )
                         val interactionSource = remember(tab) { MutableInteractionSource() }
@@ -610,10 +631,18 @@ fun AtelierFloatingDockBar(
 
                                 AnimatedVisibility(
                                     visible = isSelected,
-                                    enter = fadeIn(tween(CampusMotion.duration(130, reducedMotion))) +
-                                        expandHorizontally(CampusMotion.dockMorphSpring()),
-                                    exit = fadeOut(tween(CampusMotion.duration(80, reducedMotion))) +
-                                        shrinkHorizontally(CampusMotion.dockMorphSpring())
+                                    enter = fadeIn(
+                                        tween(
+                                            durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
+                                            easing = CampusMotion.EaseOutCubic
+                                        )
+                                    ) + expandHorizontally(CampusMotion.dockMorphSpring()),
+                                    exit = fadeOut(
+                                        tween(
+                                            durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
+                                            easing = CampusMotion.EaseOutCubic
+                                        )
+                                    ) + shrinkHorizontally(CampusMotion.dockMorphSpring())
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Spacer(modifier = Modifier.width(6.dp))

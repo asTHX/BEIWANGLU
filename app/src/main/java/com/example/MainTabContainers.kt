@@ -19,12 +19,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
@@ -38,51 +44,80 @@ import com.example.ui.pomodoro.ImmersiveFocusClockOverlay
 import com.example.ui.pomodoro.PomodoroScreen
 import com.example.ui.pomodoro.StrictModeDistractionDialog
 import com.example.ui.settings.AppPreferencesState
+import com.example.ui.shell.ATELIER_TAB_TRANSITION_MS
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.LocalTabVisible
 import com.example.ui.pomodoro.PomodoroViewModel
 import com.example.ui.viewmodel.MemoViewModel
 
 /**
- * Keeps visited tab trees warm in memory while placing only the active tab on screen:
- * - Zero cold recomposition & zero LazyList/Pager rebuild when revisiting tabs.
- * - Zero GPU overdraw, zero hidden pointer hit-testing, and zero semantics leakage for inactive tabs.
- * - Silky 130ms GPU-only opacity + micro-scale breath (0.988f -> 1f) honoring [reducedMotion].
+ * Keeps visited tab trees warm in memory while running synchronized directional enter/exit
+ * transitions (200ms EaseOutCubic, 28dp horizontal shift + clean 0..1 opacity cross-dissolve):
+ * - Zero cold recomposition & zero LazyList/Pager scroll-state loss when revisiting tabs.
+ * - Exiting tab animates smoothly out on the GPU before collapsing to layout(0, 0) so there
+ *   is never an abrupt snap, blank flash, or semi-transparent ghost frame.
+ * - Honors [reducedMotion] with an instant 0ms cut.
  */
 @Composable
 internal fun KeepAliveTabSlot(
     isSelected: Boolean,
+    transitionDirection: Int,
     animateFirstAppear: Boolean,
     reducedMotion: Boolean,
     content: @Composable () -> Unit
 ) {
-    val enterProgress = remember {
-        Animatable(if ((isSelected && !animateFirstAppear) || reducedMotion) 1f else 0f)
+    val visibilityProgress = remember {
+        Animatable(if ((isSelected && !animateFirstAppear) || (isSelected && reducedMotion)) 1f else 0f)
     }
+    var isExiting by remember { mutableStateOf(false) }
+    var hasBeenSelected by remember { mutableStateOf(isSelected) }
+    var latchedDirection by remember { mutableIntStateOf(transitionDirection) }
+    val latestDirection by rememberUpdatedState(transitionDirection)
 
     LaunchedEffect(isSelected, reducedMotion) {
         if (isSelected) {
+            hasBeenSelected = true
+            isExiting = false
+            latchedDirection = latestDirection
             if (reducedMotion) {
-                enterProgress.snapTo(1f)
-            } else if (enterProgress.value < 0.99f) {
-                enterProgress.animateTo(
+                visibilityProgress.snapTo(1f)
+            } else if (visibilityProgress.value < 0.999f) {
+                visibilityProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = tween(
-                        durationMillis = 135,
+                        durationMillis = ATELIER_TAB_TRANSITION_MS,
                         easing = CampusMotion.EaseOutCubic
                     )
                 )
             }
         } else {
-            enterProgress.snapTo(if (reducedMotion) 1f else 0f)
+            if (reducedMotion || !hasBeenSelected) {
+                isExiting = false
+                visibilityProgress.snapTo(0f)
+            } else {
+                isExiting = true
+                latchedDirection = latestDirection
+                visibilityProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = ATELIER_TAB_TRANSITION_MS,
+                        easing = CampusMotion.EaseOutCubic
+                    )
+                )
+                isExiting = false
+            }
         }
     }
+
+    val slideDistancePx = with(LocalDensity.current) { 28.dp.toPx() }
+    val shouldPlace = isSelected || isExiting || visibilityProgress.value > 0.001f
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .zIndex(if (isSelected) 1f else 0f)
             .layout { measurable, constraints ->
-                if (!isSelected) {
+                if (!shouldPlace) {
                     layout(0, 0) {}
                 } else {
                     val placeable = measurable.measure(constraints)
@@ -91,14 +126,18 @@ internal fun KeepAliveTabSlot(
                     }
                 }
             }
-            .background(MaterialTheme.colorScheme.surface)
             .graphicsLayer {
-                val p = enterProgress.value
-                alpha = if (isSelected) (0.24f + 0.76f * p).coerceIn(0f, 1f) else 0f
-                val scale = if (reducedMotion) 1f else (0.988f + 0.012f * p)
-                scaleX = scale
-                scaleY = scale
+                val p = visibilityProgress.value.coerceIn(0f, 1f)
+                alpha = p
+                translationX = if (reducedMotion) {
+                    0f
+                } else if (isSelected) {
+                    (1f - p) * slideDistancePx * latchedDirection
+                } else {
+                    -(1f - p) * slideDistancePx * latchedDirection
+                }
             }
+            .background(MaterialTheme.colorScheme.surface)
     ) {
         CompositionLocalProvider(LocalTabVisible provides isSelected) {
             content()
@@ -117,7 +156,10 @@ internal fun HomeTabContainer(
     context: Context,
     onEditMemo: (MemoItem) -> Unit,
     onStartPomodoroForMemo: (MemoItem) -> Unit,
-    onCreateTodayMemo: () -> Unit
+    onCreateTodayMemo: () -> Unit,
+    showNotificationDeniedBanner: Boolean = false,
+    onOpenNotificationSettings: () -> Unit = {},
+    onDismissNotificationBanner: () -> Unit = {}
 ) {
     val filteredMemos by viewModel.filteredMemos.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -169,7 +211,6 @@ internal fun HomeTabContainer(
         showTodayTodoCard = appPreferences.showTodayTodoCardOnHome,
         showOverdueRescueBanner = appPreferences.showOverdueRescueBannerOnHome,
         compactCardMode = appPreferences.compactCardMode,
-        confirmBeforeComplete = appPreferences.confirmBeforeComplete,
         memoSortOrder = appPreferences.memoSortOrder,
         precomputedHomeState = homeDerivedState,
         onSearchQueryChange = viewModel::updateSearchQuery,
@@ -190,7 +231,10 @@ internal fun HomeTabContainer(
         onPostponeAllOverdue = onPostponeAllOverdue,
         onBatchComplete = onBatchComplete,
         onBatchPostponeOneDay = onBatchPostponeOneDay,
-        onBatchDelete = onBatchDelete
+        onBatchDelete = onBatchDelete,
+        showNotificationDeniedBanner = showNotificationDeniedBanner,
+        onOpenNotificationSettings = onOpenNotificationSettings,
+        onDismissNotificationBanner = onDismissNotificationBanner
     )
 }
 

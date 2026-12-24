@@ -33,12 +33,15 @@ import androidx.compose.material.icons.filled.AccessAlarm
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreTime
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -71,6 +74,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.TodayProgress
 import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
 import com.example.system.CampusAcademicHelper
@@ -111,7 +115,10 @@ internal fun UrgentDDLCountdownBanner(
     currentTimeMillis: Long,
     onMemoClick: (MemoItem) -> Unit,
     onStartFocusClick: (MemoItem) -> Unit,
-    onSyncAlarmClick: (MemoItem) -> Unit
+    onSyncAlarmClick: (MemoItem) -> Unit,
+    overdueMemos: List<MemoItem> = emptyList(),
+    showOverdueStrip: Boolean = false,
+    onPostponeAllOverdue: () -> Unit = {}
 ) {
     if (urgentMemos.isEmpty()) return
 
@@ -202,8 +209,8 @@ internal fun UrgentDDLCountdownBanner(
                 modifier = Modifier
                     .fillMaxWidth()
                     .atelierHorizonGlow(intensity = 0.6f)
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Row 1: Live Radar Telemetry Eyebrow + Spring-expanding Pager Dots
                 Row(
@@ -222,7 +229,7 @@ internal fun UrgentDDLCountdownBanner(
                     ) {
                         LiveBreathingDot(color = accentColor, size = 6.dp)
                         Text(
-                            text = if (isOverdue) "OVERDUE · ${activeMemo.category} · $weekTag" else "DDL RADAR · ${activeMemo.category} · $weekTag",
+                            text = if (isOverdue) "已逾期 · ${activeMemo.category} · $weekTag" else "临近截止 · ${activeMemo.category} · $weekTag",
                             style = ChronoTypography.eyebrowCode,
                             color = accentColor,
                             maxLines = 1,
@@ -313,7 +320,11 @@ internal fun UrgentDDLCountdownBanner(
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
-                                text = bannerState.statusLabel,
+                                text = if (isOverdue) {
+                                    MemoTimeEngine.formatOverdueDuration(absDiff)
+                                } else {
+                                    bannerState.statusLabel
+                                },
                                 style = ChronoTypography.eyebrowCode,
                                 color = accentColor,
                                 maxLines = 1,
@@ -388,6 +399,62 @@ internal fun UrgentDDLCountdownBanner(
                         }
                     }
                 }
+
+                // Integrated compact overdue rescue strip to avoid double-card vertical stacking
+                if (showOverdueStrip && overdueMemos.isNotEmpty()) {
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = accentColor.copy(alpha = 0.20f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("overdue_rescue_card"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            LiveBreathingDot(color = MaterialTheme.colorScheme.error, size = 6.dp)
+                            Text(
+                                text = "共 ${overdueMemos.size} 项已逾期 · 可一键顺延至明天",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = contentPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = onPostponeAllOverdue,
+                            shape = CampusShapeTokens.pill,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.16f),
+                                contentColor = MaterialTheme.colorScheme.error
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("postpone_all_overdue_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreTime,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "顺延明天",
+                                style = EmphasizedTypography.labelMedium,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -444,44 +511,33 @@ internal fun OverdueTasksRescueCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("overdue_rescue_card"),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.30f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)),
         tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .clickable { overdueMemos.firstOrNull()?.let(onItemClick) }
+                .padding(start = 12.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                LiveBreathingDot(color = MaterialTheme.colorScheme.error, size = 7.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "${overdueMemos.size} 项 DDL 已逾期待处理",
-                        style = EmphasizedTypography.titleSmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = overdueMemos.take(2).joinToString("、") { it.title },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.80f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable {
-                            overdueMemos.firstOrNull()?.let(onItemClick)
-                        }
-                    )
-                }
+                LiveBreathingDot(color = MaterialTheme.colorScheme.error, size = 6.dp)
+                Text(
+                    text = "${overdueMemos.size} 项已逾期 · ${overdueMemos.firstOrNull()?.title.orEmpty()}",
+                    style = EmphasizedTypography.labelLarge,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
@@ -494,7 +550,7 @@ internal fun OverdueTasksRescueCard(
                     contentColor = MaterialTheme.colorScheme.onError
                 ),
                 elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("postpone_all_overdue_btn")
@@ -502,12 +558,12 @@ internal fun OverdueTasksRescueCard(
                 Icon(
                     imageVector = Icons.Filled.MoreTime,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "顺延明天",
-                    style = EmphasizedTypography.labelLarge,
+                    style = EmphasizedTypography.labelMedium,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -517,8 +573,79 @@ internal fun OverdueTasksRescueCard(
 }
 
 @Composable
+internal fun NotificationPermissionHintBanner(
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("notification_permission_banner"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.26f)),
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.NotificationsOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "未开启通知权限，DDL 提醒将无法弹出",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            FilledTonalButton(
+                onClick = onOpenSettings,
+                shape = CampusShapeTokens.pill,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("open_notification_settings_btn")
+            ) {
+                Text(
+                    text = "去开启",
+                    style = EmphasizedTypography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("dismiss_notification_banner_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "暂不提示",
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 internal fun TodayMinimalistHeader(
     todayMemos: List<MemoItem>,
+    todayProgress: TodayProgress,
     currentTimeMillis: Long,
     onItemClick: (MemoItem) -> Unit,
     onToggleComplete: (MemoItem) -> Unit
@@ -530,10 +657,10 @@ internal fun TodayMinimalistHeader(
     val monthDay = remember(currentTimeMillis) { monthDayFormat.format(date) }
     val weekday = remember(currentTimeMillis) { weekdayFormat.format(date) }
 
-    val totalCount = todayMemos.size
-    val pendingCount = todayMemos.count { !it.isCompleted }
-    val completedCount = todayMemos.count { it.isCompleted }
-    val completionFraction = if (totalCount > 0) completedCount.toFloat() / totalCount.toFloat() else 0f
+    val totalCount = todayProgress.totalCount
+    val pendingCount = todayProgress.pendingCount
+    val completedCount = todayProgress.completedCount
+    val completionFraction = todayProgress.progressFraction
     val animatedProgress by animateFloatAsState(
         targetValue = completionFraction,
         animationSpec = if (reducedMotion) snap() else CampusMotion.effectsDefault(),
@@ -554,7 +681,7 @@ internal fun TodayMinimalistHeader(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "TODAY · $monthDay $weekday",
+                    text = "今日 · $monthDay $weekday",
                     style = ChronoTypography.eyebrowCode,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -584,21 +711,25 @@ internal fun TodayMinimalistHeader(
                     MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
-                }
+                },
+                modifier = Modifier.testTag("today_progress_badge")
             )
         }
 
-        if (todayMemos.isNotEmpty()) {
+        if (totalCount > 0) {
             LinearProgressIndicator(
                 progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(3.dp)
-                    .clip(CircleShape),
+                    .clip(CircleShape)
+                    .testTag("today_progress_bar"),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
+        }
 
+        if (todayMemos.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 todayMemos.forEach { memo ->
                     val catColor = parseCategoryColor(memo.category)
@@ -666,7 +797,7 @@ internal fun TodayMinimalistHeader(
                                     MaterialTheme.colorScheme.onSurface
                                 },
                                 textDecoration = if (memo.isCompleted) TextDecoration.LineThrough else null,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
@@ -721,19 +852,20 @@ internal fun MinimalistFilterBar(
     onToggleBatchMode: () -> Unit
 ) {
     var statusMenuExpanded by remember { mutableStateOf(false) }
-    val hasActiveFilterOrMode = statusFilter != TaskStatusFilter.PENDING || groupByProject || isBatchMode
+    val hasActiveFilterOrMode = statusFilter != TaskStatusFilter.ALL || groupByProject || isBatchMode
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Left: Soft tonal category strip (no cluttered thin borders on unselected pills)
+            // Left: Soft tonal category strip with trailing clearance so chips never clip under filter button
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .horizontalScroll(rememberScrollState())
+                    .padding(end = 6.dp)
                     .testTag("category_filter_row"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -775,6 +907,8 @@ internal fun MinimalistFilterBar(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.width(6.dp))
             }
 
             // Right: Minimal filter/status icon button (replaces redundant "全部 · 0 v" text pill)
@@ -983,7 +1117,9 @@ private fun AtelierCategoryFilterPill(
 @Composable
 internal fun MinimalistPoeticEmptyState(
     isSearching: Boolean,
-    statusFilter: TaskStatusFilter
+    statusFilter: TaskStatusFilter,
+    modifier: Modifier = Modifier,
+    onCreateFirstMemo: (() -> Unit)? = null
 ) {
     val poeticLine = when {
         isSearching -> "未寻得相关记录，换个关键词试试"
@@ -993,18 +1129,18 @@ internal fun MinimalistPoeticEmptyState(
     val subLine = when {
         isSearching -> "支持按标题、课程名或正文关键词检索"
         statusFilter == TaskStatusFilter.COMPLETED -> "右滑任务卡片或轻点勾选圆圈即可完成打卡"
-        else -> "点击右下角圆形加号，快速记录课程 DDL 或灵感"
+        else -> "点击下方按钮或右下角加号，快速记录课程 DDL 或灵感"
     }
     val strokeColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.44f)
     val accentStroke = MaterialTheme.colorScheme.primary
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .padding(top = 56.dp, bottom = 48.dp, start = 24.dp, end = 24.dp)
+            .padding(horizontal = 24.dp, vertical = 32.dp)
             .testTag("home_poetic_empty_state"),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
     ) {
         Surface(
             shape = CircleShape,
@@ -1061,5 +1197,32 @@ internal fun MinimalistPoeticEmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+
+        if (!isSearching && statusFilter != TaskStatusFilter.COMPLETED && onCreateFirstMemo != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            FilledTonalButton(
+                onClick = onCreateFirstMemo,
+                shape = CampusShapeTokens.pill,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("empty_state_create_memo_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "新建第一条待办",
+                    style = EmphasizedTypography.labelLarge
+                )
+            }
+        }
     }
 }

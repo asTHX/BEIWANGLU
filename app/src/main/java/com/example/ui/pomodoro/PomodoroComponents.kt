@@ -646,6 +646,7 @@ internal fun CustomDurationBottomSheet(
             }
         }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

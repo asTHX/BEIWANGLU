@@ -639,8 +639,7 @@ object MemoTimeEngine {
             val badgeStr = when {
                 activeMemo.isCompleted -> "已完成"
                 phase == MemoLifecyclePhase.OVERDUE -> {
-                    val overdueDays = ((nowMillis - endMs) / DAY_MS).coerceAtLeast(1L)
-                    "逾 ${overdueDays}天"
+                    formatOverdueDuration((nowMillis - endMs).coerceAtLeast(DAY_MS))
                 }
                 phase == MemoLifecyclePhase.ALL_DAY_TODAY -> "今日全天"
                 else -> {
@@ -678,7 +677,7 @@ object MemoTimeEngine {
 
         val badgeStr = when {
             activeMemo.isCompleted -> "已完成"
-            phase == MemoLifecyclePhase.OVERDUE -> "逾 ${formatDurationCompact(nowMillis - endMs)}"
+            phase == MemoLifecyclePhase.OVERDUE -> formatOverdueDuration(nowMillis - endMs)
             phase == MemoLifecyclePhase.UPCOMING -> "距开始 ${formatDurationCompact(startMs - nowMillis)}"
             hasDistinctRange -> "进行中 · 剩 ${formatDurationCompact(endMs - nowMillis)}"
             else -> "剩 ${formatDurationCompact(endMs - nowMillis)}"
@@ -969,6 +968,20 @@ object MemoTimeEngine {
     }
 
     /**
+     * Structured ongoing notification presentation model so count semantics and InboxStyle
+     * formatting stay unified and directly unit-testable.
+     */
+    data class OngoingNotificationContent(
+        val topMemo: MemoItem?,
+        val totalPendingCount: Int,
+        val focusedCount: Int,
+        val titleText: String,
+        val subtitleText: String,
+        val inboxLines: List<String>,
+        val summaryText: String?
+    )
+
+    /**
      * Formats the single-item subtitle or top summary in the Ongoing Notification.
      */
     fun formatOngoingSummaryStatus(
@@ -977,16 +990,97 @@ object MemoTimeEngine {
     ): String = formatWidgetSpotlightTime(memo, nowMillis)
 
     /**
-     * Formats a single bracket-free line in NotificationCompat.InboxStyle with a concise
-     * non-stale time prefix followed by the clean task title.
+     * Formats Line 1 of InboxStyle for the top memo: displays ONLY status and time
+     * (never repeating the top memo title already shown in setContentTitle / setBigContentTitle).
+     */
+    fun formatOngoingTopInboxLine(
+        memo: MemoItem,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String = formatWidgetSpotlightTime(memo, nowMillis)
+
+    /**
+     * Formats subsequent lines (lines 2+) in NotificationCompat.InboxStyle as "时间 · 标题"
+     * with clean tail ellipsis for overly long titles.
      */
     fun formatOngoingInboxLine(
         memo: MemoItem,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        maxTitleChars: Int = 22
     ): String {
         val norm = effectiveActiveMemo(memo, nowMillis)
         val timePrefix = formatNotificationCompactTime(norm, nowMillis)
-        return "$timePrefix  ${norm.title}"
+        val cleanTitle = norm.title.trim()
+        val displayTitle = if (cleanTitle.length > maxTitleChars) {
+            cleanTitle.take(maxTitleChars - 1).trimEnd() + "…"
+        } else {
+            cleanTitle
+        }
+        return "$timePrefix · $displayTitle"
+    }
+
+    /**
+     * Builds the ongoing notification title, subtitle, InboxStyle lines, and summary text
+     * with consistent pending-vs-focused count semantics and zero title duplication.
+     */
+    fun buildOngoingNotificationContent(
+        memos: List<MemoItem>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): OngoingNotificationContent {
+        val totalPendingCount = memos.count { !it.isCompleted }
+        val focusedMemos = selectFocusedOngoingMemos(memos, nowMillis)
+        val topMemo = focusedMemos.firstOrNull()
+
+        if (topMemo == null) {
+            return OngoingNotificationContent(
+                topMemo = null,
+                totalPendingCount = totalPendingCount,
+                focusedCount = 0,
+                titleText = "此刻清净，暂无待办",
+                subtitleText = "点击进入学途备忘录记录新日程",
+                inboxLines = emptyList(),
+                summaryText = null
+            )
+        }
+
+        val topSchedule = formatOngoingTopInboxLine(topMemo, nowMillis)
+        val extraPendingCount = (totalPendingCount - 1).coerceAtLeast(0)
+        val subtitleText = if (extraPendingCount > 0) {
+            "$topSchedule · 另有 $extraPendingCount 项待办"
+        } else {
+            topSchedule
+        }
+
+        val useInboxStyle = focusedMemos.size > 1 || totalPendingCount > 1
+        val inboxLines = if (useInboxStyle) {
+            buildList {
+                add(topSchedule)
+                focusedMemos.drop(1).take(3).forEach { item ->
+                    add(formatOngoingInboxLine(item, nowMillis))
+                }
+            }
+        } else {
+            emptyList()
+        }
+
+        val summaryText = if (useInboxStyle) {
+            if (totalPendingCount > focusedMemos.size) {
+                "重点 ${focusedMemos.size} 项 · 共 $totalPendingCount 项待办"
+            } else {
+                "共 $totalPendingCount 项待办"
+            }
+        } else {
+            null
+        }
+
+        return OngoingNotificationContent(
+            topMemo = topMemo,
+            totalPendingCount = totalPendingCount,
+            focusedCount = focusedMemos.size,
+            titleText = topMemo.title,
+            subtitleText = subtitleText,
+            inboxLines = inboxLines,
+            summaryText = summaryText
+        )
     }
 
     /**
@@ -1041,7 +1135,7 @@ object MemoTimeEngine {
                 norm.isAllDay -> "延后提醒 · 今日全天待办事项"
                 startMs > evalTime -> "延后提醒 · 距开始还有 ${formatRemainingTime(startMs - evalTime)}"
                 endMs > evalTime -> "延后提醒 · 距结束仅剩 ${formatRemainingTime(endMs - evalTime)}"
-                else -> "延后提醒 · 已超时 ${formatDurationCompact(evalTime - endMs)}，请尽快处理"
+                else -> "延后提醒 · ${formatOverdueDuration(evalTime - endMs)}，请尽快处理"
             }
         }
 
@@ -1092,7 +1186,7 @@ object MemoTimeEngine {
                 if (kotlin.math.abs(evalTime - endMs) <= 2 * MINUTE_MS) {
                     "日程已到截止时间，请确认完成"
                 } else {
-                    "已超时 ${formatDurationCompact(evalTime - endMs)}，请尽快处理"
+                    "${formatOverdueDuration(evalTime - endMs)}，请尽快处理"
                 }
             }
         }
@@ -1122,5 +1216,28 @@ object MemoTimeEngine {
             hours > 0 -> if (minutes > 0) "${hours}小时${minutes}分" else "${hours}小时"
             else -> "${minutes.coerceAtLeast(1)}分钟"
         }
+    }
+
+    /**
+     * Unified human-readable overdue duration formatter across Home cards, banners, and DDL Wall:
+     * - Under 1 hour: "已逾期 X 分钟"
+     * - 1h .. 23h59m: "已逾期 X 小时 Y 分" (or "已逾期 X 小时" on exact hour)
+     * - 24h or more:  "已逾期 X 天"
+     * Never produces leading zeros ("01") or negative debug tokens ("-1H").
+     */
+    fun formatOverdueDuration(
+        overdueMillis: Long,
+        includePrefix: Boolean = true
+    ): String {
+        val safeMs = overdueMillis.coerceAtLeast(0L)
+        val days = safeMs / DAY_MS
+        val hours = (safeMs % DAY_MS) / HOUR_MS
+        val minutes = (safeMs % HOUR_MS) / MINUTE_MS
+        val body = when {
+            days > 0 -> "$days 天"
+            hours > 0 -> if (minutes > 0) "$hours 小时 $minutes 分" else "$hours 小时"
+            else -> "${minutes.coerceAtLeast(1)} 分钟"
+        }
+        return if (includePrefix) "已逾期 $body" else body
     }
 }

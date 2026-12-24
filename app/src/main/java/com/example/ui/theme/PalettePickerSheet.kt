@@ -101,6 +101,7 @@ fun PalettePickerBottomSheet(
             }
         }
     ) {
+        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

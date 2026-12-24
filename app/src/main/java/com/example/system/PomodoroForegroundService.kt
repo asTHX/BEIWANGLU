@@ -248,6 +248,9 @@ class PomodoroForegroundService : Service() {
     override fun onDestroy() {
         stateObserverJob?.cancel()
         serviceScope.cancel()
+        if (!PomodoroTimerEngine.state.value.isSessionActive) {
+            PomodoroAmbientAudioController.releaseAllImmediate()
+        }
         super.onDestroy()
     }
 
