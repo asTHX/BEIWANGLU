@@ -150,6 +150,7 @@ import com.example.system.DDLNotificationHelper
 import com.example.system.LocalImmersiveClockStateSetter
 import com.example.system.LocalImmersiveFullscreen
 import com.example.system.PomodoroForegroundService
+import com.example.system.SyncImmersiveOnImeHide
 import com.example.system.WeChatBannerMessage
 import com.example.system.applyImmersiveSystemBars
 import com.example.system.atelierTopBarWindowInsets
@@ -167,8 +168,10 @@ import com.example.ui.pomodoro.PomodoroScreen
 import com.example.ui.pomodoro.PomodoroViewModel
 import com.example.ui.pomodoro.StrictModeDistractionDialog
 import com.example.ui.settings.AppPreferencesState
+import com.example.ui.settings.CorePermissionGuideDialog
 import com.example.ui.settings.SettingsMenuSheet
 import com.example.ui.settings.ThemePreferenceMode
+import com.example.ui.settings.areAllCorePermissionsReady
 import com.example.ui.components.AtelierDialog
 import com.example.ui.components.Md3ErrorState
 import com.example.ui.components.Md3LoadingState
@@ -303,6 +306,7 @@ class MainActivity : ComponentActivity() {
                     enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
                 }
             ) {
+                SyncImmersiveOnImeHide(enabled = appPrefs.immersiveFullscreen || immersiveClockActive)
                 MyApplicationTheme(
                     darkTheme = isDarkMode,
                     palette = currentPalette,
@@ -538,6 +542,7 @@ fun AuthenticatedCampusDDLApp(
     var editorUseExactSlotTime by rememberSaveable { mutableStateOf(false) }
     var showPaletteDialog by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+    var showPermissionGuide by rememberSaveable { mutableStateOf(false) }
     var showWeekCalibrateDialog by rememberSaveable { mutableStateOf(false) }
     var academicWeekVersion by rememberSaveable { mutableStateOf(0) }
     var activeWeChatBanner by remember { mutableStateOf<WeChatBannerMessage?>(null) }
@@ -624,20 +629,12 @@ fun AuthenticatedCampusDDLApp(
         }
     }
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    LaunchedEffect(appPreferences.hasCompletedPermissionGuide) {
+        if (!appPreferences.hasCompletedPermissionGuide) {
+            if (areAllCorePermissionsReady(context)) {
+                onUpdateAppPreferences(appPreferences.copy(hasCompletedPermissionGuide = true))
+            } else {
+                showPermissionGuide = true
             }
         }
     }
@@ -1049,6 +1046,9 @@ fun AuthenticatedCampusDDLApp(
                         showSettingsSheet = false
                         showWeekCalibrateDialog = true
                     },
+                    onOpenPermissionGuide = {
+                        showPermissionGuide = true
+                    },
                     onExportBackupJson = viewModel::exportBackupJson,
                     onImportBackupJson = { rawJson ->
                         viewModel.importBackupJson(context, rawJson)
@@ -1069,6 +1069,19 @@ fun AuthenticatedCampusDDLApp(
                     snackbarHostState = settingsSnackbarHostState,
                     onDismiss = {
                         showSettingsSheet = false
+                        onSyncSystemBars()
+                    }
+                )
+            }
+
+            if (showPermissionGuide) {
+                CorePermissionGuideDialog(
+                    onFinish = {
+                        showPermissionGuide = false
+                        notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                        if (!appPreferences.hasCompletedPermissionGuide) {
+                            onUpdateAppPreferences(appPreferences.copy(hasCompletedPermissionGuide = true))
+                        }
                         onSyncSystemBars()
                     }
                 )

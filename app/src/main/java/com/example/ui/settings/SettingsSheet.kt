@@ -153,7 +153,8 @@ data class AppPreferencesState(
     val defaultReminderMode: String = "NOTIFICATION",
     val defaultPomodoroMinutes: Int = 25,
     val enableOngoingNotification: Boolean = true,
-    val requireManualCheckForDaily: Boolean = false
+    val requireManualCheckForDaily: Boolean = false,
+    val hasCompletedPermissionGuide: Boolean = false
 ) {
     companion object {
         fun load(prefs: SharedPreferences): AppPreferencesState {
@@ -173,7 +174,8 @@ data class AppPreferencesState(
                 defaultReminderMode = prefs.getString("pref_default_reminder_mode", "NOTIFICATION") ?: "NOTIFICATION",
                 defaultPomodoroMinutes = prefs.getInt("pref_default_pomodoro_minutes", 25),
                 enableOngoingNotification = prefs.getBoolean("pref_enable_ongoing_notification", true),
-                requireManualCheckForDaily = prefs.getBoolean("pref_require_manual_check_for_daily", false)
+                requireManualCheckForDaily = prefs.getBoolean("pref_require_manual_check_for_daily", false),
+                hasCompletedPermissionGuide = prefs.getBoolean("has_completed_permission_guide", false)
             )
         }
 
@@ -194,6 +196,7 @@ data class AppPreferencesState(
                 .putInt("pref_default_pomodoro_minutes", state.defaultPomodoroMinutes)
                 .putBoolean("pref_enable_ongoing_notification", state.enableOngoingNotification)
                 .putBoolean("pref_require_manual_check_for_daily", state.requireManualCheckForDaily)
+                .putBoolean("has_completed_permission_guide", state.hasCompletedPermissionGuide)
                 .apply()
         }
     }
@@ -211,6 +214,7 @@ fun SettingsMenuSheet(
     allMemos: List<MemoItem>,
     onUpdatePreferences: (AppPreferencesState) -> Unit,
     onOpenWeekCalibrate: () -> Unit,
+    onOpenPermissionGuide: () -> Unit = {},
     onExportBackupJson: () -> String,
     onImportBackupJson: (String) -> Unit,
     onClearCompletedMemos: (List<MemoItem>) -> Unit,
@@ -682,6 +686,7 @@ fun SettingsMenuSheet(
                                 readyCount = readyCount,
                                 isBatteryUnrestricted = isBatteryUnrestricted,
                                 canExactAlarm = canExactAlarm,
+                                onOpenPermissionGuide = onOpenPermissionGuide,
                                 onOpenBatterySettings = {
                                     OemKeepAliveHelper.openBatteryOptimizationSettings(context)
                                 },

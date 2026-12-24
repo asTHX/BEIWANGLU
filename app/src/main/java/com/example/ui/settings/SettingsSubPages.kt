@@ -528,6 +528,7 @@ internal fun SettingsPermissionsWidgetsPage(
     readyCount: Int,
     isBatteryUnrestricted: Boolean,
     canExactAlarm: Boolean,
+    onOpenPermissionGuide: () -> Unit = {},
     onOpenBatterySettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenAutoStartSettings: () -> Unit,
@@ -599,6 +600,16 @@ internal fun SettingsPermissionsWidgetsPage(
             title = "系统级提醒保活权限"
         )
         AtelierSettingsGroupCard {
+            MinimalSettingRow(
+                icon = Icons.Outlined.VerifiedUser,
+                title = "重新打开权限引导",
+                subtitle = "分步检测通知、精确闹钟与省电白名单状态",
+                onClick = onOpenPermissionGuide,
+                testTag = "settings_reopen_permission_guide_btn"
+            )
+
+            AtelierSettingsHairlineDivider()
+
             MinimalSettingStatusRow(
                 icon = Icons.Outlined.BatteryChargingFull,
                 title = "省电白名单",

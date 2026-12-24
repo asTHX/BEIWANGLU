@@ -482,7 +482,7 @@ object PomodoroTimerEngine {
             )
         }
         if (shouldPlay) {
-            PomodoroAmbientAudioController.startBuiltIn(preset, _state.value.ambientVolume)
+            PomodoroAmbientAudioController.startBuiltIn(appContext, preset, _state.value.ambientVolume)
         } else {
             AmbientNoiseSynthesizer.setPreset(preset)
         }
@@ -619,7 +619,7 @@ object PomodoroTimerEngine {
             startLocalTrackPlayback(appContext, localTrack, stateSnapshot.ambientVolume)
         } else {
             _state.update { it.copy(ambientEnabled = true) }
-            PomodoroAmbientAudioController.startBuiltIn(stateSnapshot.ambientPreset, stateSnapshot.ambientVolume)
+            PomodoroAmbientAudioController.startBuiltIn(appContext, stateSnapshot.ambientPreset, stateSnapshot.ambientVolume)
         }
     }
 

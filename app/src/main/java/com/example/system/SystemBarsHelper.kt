@@ -11,17 +11,25 @@ import android.view.WindowManager
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.ViewCompat
@@ -59,6 +67,16 @@ fun atelierTopBarWindowInsets(): WindowInsets {
 }
 
 /**
+ * Coordinated bottom inset for dialogs, editors, and bottom sheets that contain text inputs.
+ * Uses [WindowInsets.navigationBars] union [WindowInsets.ime] so the container lifts cleanly above
+ * the soft keyboard when open without double-adding navigation-bar height.
+ */
+@Composable
+fun Modifier.atelierImeNavigationPadding(): Modifier {
+    return this.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+}
+
+/**
  * Walks up the [ViewParent] chain to locate the owning [DialogWindowProvider.window] for both
  * Compose [androidx.compose.ui.window.Dialog] and Material 3 [androidx.compose.material3.ModalBottomSheet].
  */
@@ -88,13 +106,20 @@ fun Context.findHostActivity(): Activity? {
 /**
  * Unified Edge-to-Edge immersive system-bar controller.
  *
- * Always keeps [WindowCompat.setDecorFitsSystemWindows] set to `false` and only toggles
- * [WindowInsetsControllerCompat.hide] / [WindowInsetsControllerCompat.show] for
- * [WindowInsetsCompat.Type.systemBars], immediately triggering [ViewCompat.requestApplyInsets]
- * so Compose headers and bottom bars re-layout instantly without restarting the app.
+ * Always keeps [WindowCompat.setDecorFitsSystemWindows] set to `false` and ensures
+ * [WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE] on every Activity, Dialog, and
+ * ModalBottomSheet window so IME insets propagate reliably to Compose.
  */
 fun applyImmersiveSystemBars(window: Window, enabled: Boolean) {
     WindowCompat.setDecorFitsSystemWindows(window, false)
+
+    val currentSoftInput = window.attributes.softInputMode
+    val adjustPart = currentSoftInput and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+    if (adjustPart != WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) {
+        val statePart = currentSoftInput and WindowManager.LayoutParams.SOFT_INPUT_MASK_STATE
+        @Suppress("DEPRECATION")
+        window.setSoftInputMode(statePart or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+    }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         val attrs = window.attributes
@@ -131,7 +156,7 @@ fun applyImmersiveSystemBars(window: Window, enabled: Boolean) {
 /**
  * Applies [applyImmersiveSystemBars] immediately and schedules short follow-up passes on the
  * decorView queue for BOTH immersive ON and immersive OFF states:
- * - When ON: defeats OEM ROM bar-rebound after sheet/dialog transitions or rotation.
+ * - When ON: defeats OEM ROM bar-rebound after sheet/dialog transitions, IME dismissal, or rotation.
  * - When OFF: guarantees WindowInsets.statusBars re-dispatches to Compose immediately after a
  *   dialog/sheet dismisses and focus returns to the Activity window.
  */
@@ -158,12 +183,40 @@ fun enforceImmersiveSystemBars(
 }
 
 /**
+ * Watches real-time IME visibility on the current Window (Activity, Dialog, or ModalBottomSheet).
+ * Whenever the soft keyboard closes while immersive fullscreen mode is active, automatically
+ * re-hides system bars so the status bar and bottom navigation bar never remain stuck visible.
+ */
+@Composable
+fun SyncImmersiveOnImeHide(enabled: Boolean = LocalImmersiveFullscreen.current) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val latestEnabled by rememberUpdatedState(enabled)
+    val hostActivity = remember(context) { context.findHostActivity() }
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    var wasImeVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(imeVisible, latestEnabled) {
+        if (wasImeVisible && !imeVisible && latestEnabled) {
+            val targetWindow = view.findDialogWindow() ?: hostActivity?.window
+            if (targetWindow != null) {
+                enforceImmersiveSystemBars(targetWindow, enabled = true) { latestEnabled }
+            }
+        }
+        wasImeVisible = imeVisible
+    }
+}
+
+/**
  * Synchronizes immersive fullscreen state on any secondary Compose window — including fullscreen
  * [androidx.compose.ui.window.Dialog], [com.example.ui.components.AtelierDialog], and every
  * Material 3 [androidx.compose.material3.ModalBottomSheet].
  *
- * - On attach / composition: configures Edge-to-Edge and hides/shows system bars on the sheet's
- *   own Window so opening a bottom sheet never pushes the status bar back over the page header.
+ * - On attach / composition: configures Edge-to-Edge, `SOFT_INPUT_ADJUST_RESIZE`, and hides/shows
+ *   system bars on the sheet's own Window so opening a bottom sheet never pushes the status bar
+ *   back over the page header.
+ * - On IME dismiss: automatically re-enforces immersive bars if immersive fullscreen is enabled.
  * - On dismiss (`onDispose`): immediately re-enforces the current immersive state and dispatches
  *   fresh insets on the hosting Activity's Window.
  */
@@ -173,6 +226,8 @@ fun SyncDialogImmersiveSystemBars(enabled: Boolean = LocalImmersiveFullscreen.cu
     val context = LocalContext.current
     val latestEnabled by rememberUpdatedState(enabled)
     val hostActivity = remember(context) { context.findHostActivity() }
+
+    SyncImmersiveOnImeHide(enabled = latestEnabled)
 
     SideEffect {
         val dialogWindow = view.findDialogWindow()

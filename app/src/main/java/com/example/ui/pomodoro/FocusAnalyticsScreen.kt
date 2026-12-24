@@ -81,6 +81,7 @@ import com.example.ui.components.ChronoBadge
 import com.example.ui.components.EmptyStateMotif
 import com.example.ui.components.MinimalistLineArtEmptyState
 import com.example.ui.components.atelierHorizonGlow
+import com.example.system.atelierImeNavigationPadding
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -1025,7 +1026,7 @@ private fun BackfillOfflineStudyBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

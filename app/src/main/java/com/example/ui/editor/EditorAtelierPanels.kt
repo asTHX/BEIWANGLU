@@ -69,6 +69,7 @@ import com.example.system.CampusAcademicHelper
 import com.example.system.CustomAiClient
 import com.example.system.CustomAiConfig
 import com.example.system.ParsedCampusNotice
+import com.example.system.atelierImeNavigationPadding
 import com.example.ui.components.AtelierDialog
 import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.AtelierTextField
@@ -296,8 +297,7 @@ internal fun EditorPinnedFormattingDock(
         tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
+            .atelierImeNavigationPadding()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(

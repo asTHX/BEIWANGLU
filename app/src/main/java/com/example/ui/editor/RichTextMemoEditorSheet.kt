@@ -66,12 +66,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -142,7 +149,7 @@ private val REPEAT_OPTIONS = listOf(
     "每年"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun RichTextMemoEditorSheet(
     initialMemo: MemoItem?,
@@ -811,6 +818,8 @@ fun RichTextMemoEditorSheet(
                             EditorHairline()
 
                             var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                            val bodyBringIntoViewRequester = remember { BringIntoViewRequester() }
+                            val editorImeScope = rememberCoroutineScope()
                             BasicTextField(
                                 value = textFieldValue,
                                 onValueChange = { newValue ->
@@ -876,6 +885,15 @@ fun RichTextMemoEditorSheet(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .bringIntoViewRequester(bodyBringIntoViewRequester)
+                                    .onFocusEvent { focusState ->
+                                        if (focusState.isFocused) {
+                                            editorImeScope.launch {
+                                                delay(180L)
+                                                bodyBringIntoViewRequester.bringIntoView()
+                                            }
+                                        }
+                                    }
                                     .defaultMinSize(minHeight = 112.dp)
                                     .pointerInput(textFieldValue.text) {
                                         awaitEachGesture {
@@ -1420,9 +1438,12 @@ fun RichTextMemoEditorSheet(
 
                             EditorHairline()
 
+                            val locationBringIntoViewRequester = remember { BringIntoViewRequester() }
+                            val locationImeScope = rememberCoroutineScope()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .bringIntoViewRequester(locationBringIntoViewRequester)
                                     .defaultMinSize(minHeight = 48.dp)
                                     .padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1455,13 +1476,21 @@ fun RichTextMemoEditorSheet(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
+                                        .onFocusEvent { focusState ->
+                                            if (focusState.isFocused) {
+                                                locationImeScope.launch {
+                                                    delay(180L)
+                                                    locationBringIntoViewRequester.bringIntoView()
+                                                }
+                                            }
+                                        }
                                         .testTag("editor_location_input")
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
 
                 // 3. Pinned Keyboard-Safe Formatting & Attachment Dock

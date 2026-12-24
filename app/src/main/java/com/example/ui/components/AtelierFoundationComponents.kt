@@ -66,9 +66,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.system.SyncDialogImmersiveSystemBars
+import com.example.system.atelierImeNavigationPadding
+import kotlinx.coroutines.delay
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -310,6 +316,7 @@ fun AtelierOutlinedButton(
  * soft `surfaceContainerHigh` tray, hairline rim that smoothly illuminates to `primary` on focus,
  * comfortable CJK vertical breathing room, and 48.dp+ minimum height.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AtelierTextField(
     value: String,
@@ -330,6 +337,13 @@ fun AtelierTextField(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(isFocused) {
+        if (isFocused) {
+            delay(180L)
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
     val borderColor by animateColorAsState(
         targetValue = if (isFocused) {
             MaterialTheme.colorScheme.primary
@@ -345,6 +359,7 @@ fun AtelierTextField(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoViewRequester)
             .heightIn(min = 48.dp)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -642,7 +657,7 @@ fun AtelierBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp)
         ) {
@@ -670,6 +685,7 @@ fun AtelierBottomSheet(
 /**
  * Standardized Chrono-Paper Atelier Modal Dialog:
  * crisp `surfaceContainerHigh` face, 28.dp rounded silhouette, hairline rim, and generous padding.
+ * Automatically lifts above the soft keyboard (IME) while keeping action buttons reachable.
  */
 @Composable
 fun AtelierDialog(
@@ -677,7 +693,10 @@ fun AtelierDialog(
     title: String,
     modifier: Modifier = Modifier,
     eyebrow: String? = null,
-    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+    properties: DialogProperties = DialogProperties(
+        usePlatformDefaultWidth = false,
+        decorFitsSystemWindows = false
+    ),
     actions: @Composable RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -686,45 +705,57 @@ fun AtelierDialog(
         properties = properties
     ) {
         SyncDialogImmersiveSystemBars()
-        Surface(
-            modifier = modifier
+        Box(
+            modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .widthIn(max = 440.dp),
-            shape = CampusShapeTokens.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = CampusDepth.hairlineBorder(),
-            shadowElevation = CampusDepth.floatingShadowElevation(),
-            tonalElevation = 0.dp
+                .atelierImeNavigationPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                modifier = Modifier
+            Surface(
+                modifier = modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 20.dp)
+                    .widthIn(max = 440.dp),
+                shape = CampusShapeTokens.extraLarge,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = CampusDepth.hairlineBorder(),
+                shadowElevation = CampusDepth.floatingShadowElevation(),
+                tonalElevation = 0.dp
             ) {
-                if (!eyebrow.isNullOrBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 20.dp)
+                ) {
+                    if (!eyebrow.isNullOrBlank()) {
+                        Text(
+                            text = eyebrow,
+                            style = ChronoTypography.eyebrowCode,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                     Text(
-                        text = eyebrow,
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
+                        text = title,
+                        style = EmphasizedTypography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        content = content
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions
+                    )
                 }
-                Text(
-                    text = title,
-                    style = EmphasizedTypography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                content()
-                Spacer(modifier = Modifier.height(18.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions
-                )
             }
         }
     }

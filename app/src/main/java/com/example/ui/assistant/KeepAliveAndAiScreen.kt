@@ -71,6 +71,7 @@ import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
 import com.example.system.CampusAcademicHelper
 import com.example.system.CustomAiConfig
+import com.example.system.atelierImeNavigationPadding
 import com.example.ui.components.AtelierDialog
 import com.example.ui.components.AtelierOutlinedButton
 import com.example.ui.components.AtelierPrimaryButton
@@ -843,7 +844,7 @@ private fun StageBreakdownWorkbenchSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
@@ -1547,7 +1548,7 @@ private fun StageBreakdownPreviewBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

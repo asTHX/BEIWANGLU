@@ -81,6 +81,7 @@ import com.example.system.AmbientSoundPreset
 import com.example.system.CompletedSessionSummary
 import com.example.system.DistractionAlert
 import com.example.system.ImportedAmbientTrack
+import com.example.system.atelierImeNavigationPadding
 import com.example.ui.components.AtelierDialog
 import com.example.ui.components.AtelierOutlinedButton
 import com.example.ui.components.AtelierPrimaryButton
@@ -148,7 +149,7 @@ fun AmbientSoundBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -295,8 +296,8 @@ fun AmbientSoundBottomSheet(
 
             // Built-in 4 High-Warmth Procedural Soundscapes
             Text(
-                text = "BUILTIN SOUNDSCAPES · 内置柔和声景",
-                style = ChronoTypography.eyebrowCode,
+                text = "内置柔和声景",
+                style = EmphasizedTypography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -384,8 +385,8 @@ fun AmbientSoundBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "LOCAL TRACKS · 本地音频 (${importedTracks.size})",
-                    style = ChronoTypography.eyebrowCode,
+                    text = "本地音频 (${importedTracks.size})",
+                    style = EmphasizedTypography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 AtelierOutlinedButton(
@@ -1043,7 +1044,7 @@ fun TaskBindingBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -1209,7 +1210,7 @@ fun FocusPreferencesBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

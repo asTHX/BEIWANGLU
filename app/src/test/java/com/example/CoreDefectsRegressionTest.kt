@@ -3,7 +3,10 @@ package com.example
 import com.example.data.local.TodayProgressCalculator
 import com.example.data.model.MemoItem
 import com.example.data.repository.MemoRepository
+import com.example.system.AmbientSoundPreset
 import com.example.system.MemoTimeEngine
+import com.example.system.computeEqualPowerCrossfadeGains
+import com.example.ui.settings.AppPreferencesState
 import com.example.ui.viewmodel.AiPlannerState
 import com.example.ui.viewmodel.LocalStudyTemplate
 import com.example.ui.viewmodel.MemoViewModel
@@ -203,5 +206,39 @@ class CoreDefectsRegressionTest {
         assertEquals("已逾期 1 天", MemoTimeEngine.formatOverdueDuration(1 * dayMs + 3 * hourMs))
         assertEquals("已逾期 3 天", MemoTimeEngine.formatOverdueDuration(3 * dayMs))
         assertEquals("1 小时 2 分", MemoTimeEngine.formatOverdueDuration(1 * hourMs + 2 * minuteMs, includePrefix = false))
+    }
+
+    @Test
+    fun ambientSoundPreset_preservesPadIdAndExposesFireplaceMetadata() {
+        val resolvedFromPad = AmbientSoundPreset.fromId("pad")
+        assertEquals(AmbientSoundPreset.AMBIENT_PAD, resolvedFromPad)
+        assertEquals("pad", resolvedFromPad.id)
+        assertEquals("暖炉微火", resolvedFromPad.label)
+        assertEquals("ambient_fireplace", resolvedFromPad.rawResName)
+        assertEquals(AmbientSoundPreset.AMBIENT_PAD, AmbientSoundPreset.fromId("fireplace"))
+        assertEquals("ambient_rain", AmbientSoundPreset.WARM_DEEP_RAIN.rawResName)
+        assertEquals("ambient_wind", AmbientSoundPreset.LATE_NIGHT_BREEZE.rawResName)
+        assertEquals("ambient_study", AmbientSoundPreset.QUIET_STUDY.rawResName)
+    }
+
+    @Test
+    fun equalPowerCrossfade_conservesPowerAcrossTransition() {
+        val (outStart, inStart) = computeEqualPowerCrossfadeGains(0f)
+        assertEquals(1f, outStart, 1e-4f)
+        assertEquals(0f, inStart, 1e-4f)
+
+        val (outMid, inMid) = computeEqualPowerCrossfadeGains(0.5f)
+        assertEquals(1f, outMid * outMid + inMid * inMid, 1e-4f)
+
+        val (outEnd, inEnd) = computeEqualPowerCrossfadeGains(1f)
+        assertEquals(0f, outEnd, 1e-4f)
+        assertEquals(1f, inEnd, 1e-4f)
+    }
+
+    @Test
+    fun appPreferences_defaultsPermissionGuideFlagToFalse() {
+        val defaults = AppPreferencesState()
+        assertFalse(defaults.hasCompletedPermissionGuide)
+        assertTrue(defaults.copy(hasCompletedPermissionGuide = true).hasCompletedPermissionGuide)
     }
 }

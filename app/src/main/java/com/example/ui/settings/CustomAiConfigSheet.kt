@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.example.system.AiProviderPreset
 import com.example.system.CustomAiClient
 import com.example.system.CustomAiConfig
+import com.example.system.atelierImeNavigationPadding
 import com.example.ui.components.AtelierOutlinedButton
 import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.AtelierTextField
@@ -122,7 +123,7 @@ fun CustomAiConfigSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
