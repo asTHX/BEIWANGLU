@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -135,11 +136,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.system.DDLNotificationHelper
+import com.example.system.LocalImmersiveClockStateSetter
 import com.example.system.LocalImmersiveFullscreen
 import com.example.system.PomodoroForegroundService
 import com.example.system.WeChatBannerMessage
 import com.example.system.applyImmersiveSystemBars
 import com.example.system.configureAppCheck
+import com.example.system.enforceImmersiveSystemBars
 import com.example.ui.assistant.KeepAliveAndAiScreen
 import com.example.ui.calendar.CalendarScreen
 import com.example.ui.editor.RichTextMemoEditorSheet
@@ -194,6 +197,11 @@ class MainActivity : ComponentActivity() {
     private val pendingFocusMemoId = mutableStateOf<String?>(null)
     @Volatile
     private var immersiveFullscreenEnabled: Boolean = false
+    @Volatile
+    private var immersiveClockActive: Boolean = false
+
+    private fun effectiveImmersiveEnabled(): Boolean =
+        immersiveFullscreenEnabled || immersiveClockActive
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -212,14 +220,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyImmersiveSystemBars(window, immersiveFullscreenEnabled)
+        enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            applyImmersiveSystemBars(window, immersiveFullscreenEnabled)
+            enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -263,7 +276,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(appPrefs.immersiveFullscreen) {
                 immersiveFullscreenEnabled = appPrefs.immersiveFullscreen
-                applyImmersiveSystemBars(window, appPrefs.immersiveFullscreen)
+                enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
             }
 
             // Keep desktop widget synchronized whenever system dark mode changes while following system theme
@@ -271,7 +284,13 @@ class MainActivity : ComponentActivity() {
                 DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
             }
 
-            CompositionLocalProvider(LocalImmersiveFullscreen provides appPrefs.immersiveFullscreen) {
+            CompositionLocalProvider(
+                LocalImmersiveFullscreen provides appPrefs.immersiveFullscreen,
+                LocalImmersiveClockStateSetter provides { active ->
+                    immersiveClockActive = active
+                    enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
+                }
+            ) {
                 MyApplicationTheme(
                     darkTheme = isDarkMode,
                     palette = currentPalette,
@@ -288,7 +307,7 @@ class MainActivity : ComponentActivity() {
                         onUpdateAppPreferences = { updated ->
                             appPrefs = updated
                             immersiveFullscreenEnabled = updated.immersiveFullscreen
-                            applyImmersiveSystemBars(window, updated.immersiveFullscreen)
+                            enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
                             AppPreferencesState.save(themePrefs, updated)
                             DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
                         },

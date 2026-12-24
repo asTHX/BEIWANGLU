@@ -112,8 +112,14 @@ import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.ChronoTypography
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.system.LocalImmersiveClockStateSetter
 import com.example.system.LocalImmersiveFullscreen
 import com.example.system.applyImmersiveSystemBars
+import com.example.system.enforceImmersiveSystemBars
 import com.example.ui.theme.ChronoNumeralFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalExtendedColors
@@ -185,18 +191,24 @@ fun ImmersiveFocusClockOverlay(
     }
 
     val keepBarsHiddenOnExit by rememberUpdatedState(LocalImmersiveFullscreen.current)
+    val setImmersiveClockActive by rememberUpdatedState(LocalImmersiveClockStateSetter.current)
+    val configuration = LocalConfiguration.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     // Keep screen awake & hide system bars cleanly while immersive clock is open;
-    // on exit, strictly respect the global immersive fullscreen preference instead of forcing show().
+    // register active state with MainActivity so onResume/onWindowFocusChanged/rotation never restore bars,
+    // and on exit strictly respect the global immersive fullscreen preference instead of forcing show().
     DisposableEffect(activity) {
         val window = activity?.window
+        setImmersiveClockActive(true)
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (window != null) {
-            applyImmersiveSystemBars(window, enabled = true)
+            enforceImmersiveSystemBars(window, enabled = true)
         }
 
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            setImmersiveClockActive(false)
             if (window != null) {
                 applyImmersiveSystemBars(window, enabled = keepBarsHiddenOnExit)
             }
@@ -206,12 +218,35 @@ fun ImmersiveFocusClockOverlay(
         }
     }
 
-    // Apply requested landscape/portrait orientation smoothly
-    LaunchedEffect(activity, isLandscape) {
-        activity?.requestedOrientation = if (isLandscape) {
+    // Re-hide system bars whenever returning from lock screen, notification shade, or background
+    DisposableEffect(lifecycleOwner, activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                activity?.window?.let { enforceImmersiveSystemBars(it, enabled = true) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Apply requested landscape/portrait orientation smoothly and re-enforce hidden bars after rotation settles
+    LaunchedEffect(activity, isLandscape, configuration.orientation) {
+        val targetOrientation = if (isLandscape) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (activity != null && activity.requestedOrientation != targetOrientation) {
+            activity.requestedOrientation = targetOrientation
+        }
+        activity?.window?.let { win ->
+            applyImmersiveSystemBars(win, enabled = true)
+            delay(120L)
+            applyImmersiveSystemBars(win, enabled = true)
+            delay(240L)
+            applyImmersiveSystemBars(win, enabled = true)
         }
     }
 
@@ -384,6 +419,7 @@ fun ImmersiveFocusClockOverlay(
                 indication = null
             ) {
                 showControls = !showControls
+                activity?.window?.let { applyImmersiveSystemBars(it, enabled = true) }
             }
             .testTag("immersive_clock_overlay")
     ) {

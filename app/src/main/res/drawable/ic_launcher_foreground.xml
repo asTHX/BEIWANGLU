@@ -1,22 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Bold Memo Card Silhouette -->
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M32,26h34c3.3,0 6,2.7 6,6v44c0,3.3 -2.7,6 -6,6H32c-3.3,0 -6,-2.7 -6,-6V32C26,28.7 28.7,26 32,26z" />
-    <!-- Checklist Lines & Checkmark -->
-    <path
-        android:fillColor="#1E40AF"
-        android:pathData="M34,40l4,4l8,-8l-2.8,-2.8L38,38.4l-1.2,-1.2L34,40zM50,37h14v4H50V37zM34,53h28v4H34V53zM34,65h18v4H34V65z" />
-    <!-- Urgent DDL Clock Badge -->
-    <path
-        android:fillColor="#F97316"
-        android:pathData="M68,54c-7.7,0 -14,6.3 -14,14s6.3,14 14,14s14,-6.3 14,-14S75.7,54 68,54z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M66.5,60h3v7.2l5,3l-1.5,2.5L66.5,69V60z" />
-</vector>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="66dp"
+        android:height="66dp"
+        android:drawable="@drawable/ic_launcher_foreground_art"
+        android:gravity="center" />
+</layer-list>

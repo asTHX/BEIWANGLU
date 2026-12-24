@@ -20,13 +20,23 @@ import androidx.core.view.WindowInsetsControllerCompat
 val LocalImmersiveFullscreen = staticCompositionLocalOf { false }
 
 /**
+ * Callback allowing fullscreen immersive overlays (such as the Flip Clock) to register their
+ * active state with MainActivity so onResume / onWindowFocusChanged / onConfigurationChanged
+ * never accidentally restore status bar icons or navigation keys while the overlay is open.
+ */
+val LocalImmersiveClockStateSetter = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
+
+/**
  * Configures native Android edge-to-edge display cutout handling and hides/shows system bars
- * (top status bar + bottom navigation/gesture bar) without affecting the app's own bottom dock.
+ * (top status bar including notification source icons + bottom navigation/gesture bar)
+ * without affecting the app's own bottom dock.
  *
  * Uses [WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE] so swiping from top
  * or bottom edges transiently reveals system bars and auto-hides them afterward.
  */
 fun applyImmersiveSystemBars(window: Window, enabled: Boolean) {
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         val attrs = window.attributes
         if (attrs.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS) {
@@ -44,10 +54,42 @@ fun applyImmersiveSystemBars(window: Window, enabled: Boolean) {
     val controller = WindowCompat.getInsetsController(window, window.decorView)
     controller.systemBarsBehavior =
         WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+
+    val systemBarTypes = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
     if (enabled) {
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        @Suppress("DEPRECATION")
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+        controller.hide(systemBarTypes)
     } else {
-        controller.show(WindowInsetsCompat.Type.systemBars())
+        controller.show(systemBarTypes)
+    }
+}
+
+/**
+ * Applies [applyImmersiveSystemBars] immediately and, when hiding bars, schedules short follow-up
+ * passes on the decorView queue to defeat OEM ROM bar-rebound after orientation or focus changes.
+ */
+fun enforceImmersiveSystemBars(
+    window: Window,
+    enabled: Boolean,
+    shouldStillHide: () -> Boolean = { enabled }
+) {
+    applyImmersiveSystemBars(window, enabled)
+    if (enabled) {
+        val decor = window.decorView
+        decor.post {
+            if (shouldStillHide()) {
+                applyImmersiveSystemBars(window, enabled = true)
+            }
+        }
+        decor.postDelayed(
+            {
+                if (shouldStillHide()) {
+                    applyImmersiveSystemBars(window, enabled = true)
+                }
+            },
+            180L
+        )
     }
 }
 
