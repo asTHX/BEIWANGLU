@@ -85,6 +85,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
 import com.example.system.CustomAiConfig
 import com.example.system.DDLNotificationHelper
@@ -92,18 +93,22 @@ import com.example.system.DDLReminderGuardianWorker
 import com.example.system.MemoAlarmScheduler
 import com.example.system.MemoTimeEngine
 import com.example.system.OemKeepAliveHelper
+import com.example.system.ReminderSchedulePolicy
 import com.example.system.SmartDdlReminderConfig
 import com.example.ui.components.AtelierDialog
 import com.example.ui.components.AtelierOutlinedButton
 import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.AtelierTag
 import com.example.ui.components.AtelierTextField
+import com.example.ui.components.AtelierTimePickerDialog
 import com.example.ui.components.ChronoBadge
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusPalette
 import com.example.ui.theme.CampusShapeTokens
+import com.example.ui.theme.CustomSeedColorBottomSheet
+import com.example.ui.theme.CustomSeedColorEngine
 import com.example.ui.theme.DynamicWallpaperColorEngine
 import com.example.ui.theme.ChronoTypography
 import com.example.ui.theme.EmphasizedTypography
@@ -137,10 +142,40 @@ enum class MemoSortOrder(val id: String, val label: String, val subtitle: String
     }
 }
 
+enum class HomeStatusFilterDefault(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+    val filter: com.example.ui.viewmodel.TaskStatusFilter
+) {
+    ALL("ALL", "全部", "冷启动默认展示所有待办与已完成项", com.example.ui.viewmodel.TaskStatusFilter.ALL),
+    PENDING("PENDING", "待完成", "冷启动聚焦未完成事项，减少视觉干扰", com.example.ui.viewmodel.TaskStatusFilter.PENDING);
+
+    companion object {
+        fun fromId(id: String?): HomeStatusFilterDefault =
+            entries.firstOrNull { it.id == id } ?: ALL
+    }
+}
+
+enum class WidgetBgStyle(
+    val id: String,
+    val label: String,
+    val subtitle: String
+) {
+    SOLID("SOLID", "纸感实底", "约 96% 高不透明度，复杂壁纸下文字更清晰"),
+    TRANSLUCENT("TRANSLUCENT", "微透融合", "约 87% 微透明纸感，自然融入桌面壁纸");
+
+    companion object {
+        fun fromId(id: String?): WidgetBgStyle =
+            entries.firstOrNull { it.id == id } ?: SOLID
+    }
+}
+
 @androidx.compose.runtime.Immutable
 data class AppPreferencesState(
     val themeMode: ThemePreferenceMode = ThemePreferenceMode.SYSTEM,
     val selectedPaletteId: String = CampusPalette.WARM_PAPER.id,
+    val customSeedColor: Int = CampusPalette.DEFAULT_CUSTOM_SEED_COLOR,
     val useDynamicColor: Boolean = false,
     val immersiveFullscreen: Boolean = false,
     val compactCardMode: Boolean = false,
@@ -154,18 +189,42 @@ data class AppPreferencesState(
     val defaultPomodoroMinutes: Int = 25,
     val enableOngoingNotification: Boolean = true,
     val requireManualCheckForDaily: Boolean = false,
-    val hasCompletedPermissionGuide: Boolean = false
+    val hasCompletedPermissionGuide: Boolean = false,
+    val defaultDueHour: Int = 23,
+    val defaultDueMinute: Int = 59,
+    val defaultCategory: String = "",
+    val showHomeRadarCard: Boolean = true,
+    val collapseHomeMilestonesByDefault: Boolean = false,
+    val defaultHomeStatusFilter: HomeStatusFilterDefault = HomeStatusFilterDefault.ALL,
+    val confirmBeforeComplete: Boolean = true,
+    val morningDigestHour: Int = 7,
+    val morningDigestMinute: Int = 30,
+    val eveningDigestHour: Int = 20,
+    val eveningDigestMinute: Int = 30,
+    val dndEnabled: Boolean = false,
+    val dndStartHour: Int = 23,
+    val dndStartMinute: Int = 0,
+    val dndEndHour: Int = 7,
+    val dndEndMinute: Int = 0,
+    val widgetBgStyle: WidgetBgStyle = WidgetBgStyle.SOLID
 ) {
     companion object {
         fun load(prefs: SharedPreferences): AppPreferencesState {
+            val legacyBanner = prefs.getBoolean("pref_show_countdown_banner", true)
+            val radarCard = if (prefs.contains("show_home_radar_card")) {
+                prefs.getBoolean("show_home_radar_card", legacyBanner)
+            } else {
+                legacyBanner
+            }
             return AppPreferencesState(
                 themeMode = ThemePreferenceMode.fromId(prefs.getString("pref_theme_mode", ThemePreferenceMode.SYSTEM.id)),
                 selectedPaletteId = prefs.getString("selected_palette", CampusPalette.WARM_PAPER.id)
                     ?: CampusPalette.WARM_PAPER.id,
+                customSeedColor = prefs.getInt("custom_seed_color", CampusPalette.DEFAULT_CUSTOM_SEED_COLOR),
                 useDynamicColor = prefs.getBoolean("pref_use_dynamic_color", false),
                 immersiveFullscreen = prefs.getBoolean("pref_immersive_fullscreen", false),
                 compactCardMode = prefs.getBoolean("pref_compact_card_mode", false),
-                showCountdownBannerOnHome = prefs.getBoolean("pref_show_countdown_banner", true),
+                showCountdownBannerOnHome = radarCard,
                 showTodayTodoCardOnHome = prefs.getBoolean("pref_show_today_todo_card", true),
                 showOverdueRescueBannerOnHome = prefs.getBoolean("pref_show_overdue_rescue_banner", true),
                 defaultShowInCountdown = prefs.getBoolean("pref_default_show_in_countdown", true),
@@ -175,7 +234,28 @@ data class AppPreferencesState(
                 defaultPomodoroMinutes = prefs.getInt("pref_default_pomodoro_minutes", 25),
                 enableOngoingNotification = prefs.getBoolean("pref_enable_ongoing_notification", true),
                 requireManualCheckForDaily = prefs.getBoolean("pref_require_manual_check_for_daily", false),
-                hasCompletedPermissionGuide = prefs.getBoolean("has_completed_permission_guide", false)
+                hasCompletedPermissionGuide = prefs.getBoolean("has_completed_permission_guide", false),
+                defaultDueHour = prefs.getInt("default_due_hour", 23).coerceIn(0, 23),
+                defaultDueMinute = prefs.getInt("default_due_minute", 59).coerceIn(0, 59),
+                defaultCategory = prefs.getString("default_category", "")?.trim().orEmpty(),
+                showHomeRadarCard = radarCard,
+                collapseHomeMilestonesByDefault = prefs.getBoolean("collapse_home_milestones_by_default", false),
+                defaultHomeStatusFilter = HomeStatusFilterDefault.fromId(
+                    prefs.getString("default_home_status_filter", HomeStatusFilterDefault.ALL.id)
+                ),
+                confirmBeforeComplete = prefs.getBoolean("confirm_before_complete", true),
+                morningDigestHour = prefs.getInt("morning_digest_hour", 7).coerceIn(0, 23),
+                morningDigestMinute = prefs.getInt("morning_digest_minute", 30).coerceIn(0, 59),
+                eveningDigestHour = prefs.getInt("evening_digest_hour", 20).coerceIn(0, 23),
+                eveningDigestMinute = prefs.getInt("evening_digest_minute", 30).coerceIn(0, 59),
+                dndEnabled = prefs.getBoolean("dnd_enabled", false),
+                dndStartHour = prefs.getInt("dnd_start_hour", 23).coerceIn(0, 23),
+                dndStartMinute = prefs.getInt("dnd_start_minute", 0).coerceIn(0, 59),
+                dndEndHour = prefs.getInt("dnd_end_hour", 7).coerceIn(0, 23),
+                dndEndMinute = prefs.getInt("dnd_end_minute", 0).coerceIn(0, 59),
+                widgetBgStyle = WidgetBgStyle.fromId(
+                    prefs.getString("widget_bg_style", WidgetBgStyle.SOLID.id)
+                )
             )
         }
 
@@ -183,10 +263,12 @@ data class AppPreferencesState(
             prefs.edit()
                 .putString("pref_theme_mode", state.themeMode.id)
                 .putString("selected_palette", state.selectedPaletteId)
+                .putInt("custom_seed_color", state.customSeedColor)
                 .putBoolean("pref_use_dynamic_color", state.useDynamicColor)
                 .putBoolean("pref_immersive_fullscreen", state.immersiveFullscreen)
                 .putBoolean("pref_compact_card_mode", state.compactCardMode)
-                .putBoolean("pref_show_countdown_banner", state.showCountdownBannerOnHome)
+                .putBoolean("pref_show_countdown_banner", state.showHomeRadarCard)
+                .putBoolean("show_home_radar_card", state.showHomeRadarCard)
                 .putBoolean("pref_show_today_todo_card", state.showTodayTodoCardOnHome)
                 .putBoolean("pref_show_overdue_rescue_banner", state.showOverdueRescueBannerOnHome)
                 .putBoolean("pref_default_show_in_countdown", state.defaultShowInCountdown)
@@ -197,7 +279,114 @@ data class AppPreferencesState(
                 .putBoolean("pref_enable_ongoing_notification", state.enableOngoingNotification)
                 .putBoolean("pref_require_manual_check_for_daily", state.requireManualCheckForDaily)
                 .putBoolean("has_completed_permission_guide", state.hasCompletedPermissionGuide)
+                .putInt("default_due_hour", state.defaultDueHour.coerceIn(0, 23))
+                .putInt("default_due_minute", state.defaultDueMinute.coerceIn(0, 59))
+                .putString("default_category", state.defaultCategory.trim())
+                .putBoolean("collapse_home_milestones_by_default", state.collapseHomeMilestonesByDefault)
+                .putString("default_home_status_filter", state.defaultHomeStatusFilter.id)
+                .putBoolean("confirm_before_complete", state.confirmBeforeComplete)
+                .putInt("morning_digest_hour", state.morningDigestHour.coerceIn(0, 23))
+                .putInt("morning_digest_minute", state.morningDigestMinute.coerceIn(0, 59))
+                .putInt("evening_digest_hour", state.eveningDigestHour.coerceIn(0, 23))
+                .putInt("evening_digest_minute", state.eveningDigestMinute.coerceIn(0, 59))
+                .putBoolean("dnd_enabled", state.dndEnabled)
+                .putInt("dnd_start_hour", state.dndStartHour.coerceIn(0, 23))
+                .putInt("dnd_start_minute", state.dndStartMinute.coerceIn(0, 59))
+                .putInt("dnd_end_hour", state.dndEndHour.coerceIn(0, 23))
+                .putInt("dnd_end_minute", state.dndEndMinute.coerceIn(0, 59))
+                .putString("widget_bg_style", state.widgetBgStyle.id)
                 .apply()
+        }
+
+        fun toPreferencesJson(state: AppPreferencesState): org.json.JSONObject {
+            return org.json.JSONObject().apply {
+                put("default_due_hour", state.defaultDueHour.coerceIn(0, 23))
+                put("default_due_minute", state.defaultDueMinute.coerceIn(0, 59))
+                put("default_category", state.defaultCategory.trim())
+                put("show_home_radar_card", state.showHomeRadarCard)
+                put("collapse_home_milestones_by_default", state.collapseHomeMilestonesByDefault)
+                put("default_home_status_filter", state.defaultHomeStatusFilter.id)
+                put("confirm_before_complete", state.confirmBeforeComplete)
+                put("morning_digest_hour", state.morningDigestHour.coerceIn(0, 23))
+                put("morning_digest_minute", state.morningDigestMinute.coerceIn(0, 59))
+                put("evening_digest_hour", state.eveningDigestHour.coerceIn(0, 23))
+                put("evening_digest_minute", state.eveningDigestMinute.coerceIn(0, 59))
+                put("dnd_enabled", state.dndEnabled)
+                put("dnd_start_hour", state.dndStartHour.coerceIn(0, 23))
+                put("dnd_start_minute", state.dndStartMinute.coerceIn(0, 59))
+                put("dnd_end_hour", state.dndEndHour.coerceIn(0, 23))
+                put("dnd_end_minute", state.dndEndMinute.coerceIn(0, 59))
+                put("widget_bg_style", state.widgetBgStyle.id)
+            }
+        }
+
+        fun mergeFromPreferencesJson(
+            current: AppPreferencesState,
+            obj: org.json.JSONObject?
+        ): AppPreferencesState {
+            if (obj == null) return current
+            fun optIntBounded(key: String, min: Int, max: Int, fallback: Int): Int {
+                if (!obj.has(key) || obj.isNull(key)) return fallback
+                val raw = obj.opt(key)
+                val parsed = when (raw) {
+                    is Number -> raw.toInt()
+                    is String -> raw.trim().toIntOrNull()
+                    else -> null
+                } ?: return fallback
+                return parsed.coerceIn(min, max)
+            }
+
+            fun optBooleanSafe(key: String, fallback: Boolean): Boolean {
+                if (!obj.has(key) || obj.isNull(key)) return fallback
+                val raw = obj.opt(key)
+                return when (raw) {
+                    is Boolean -> raw
+                    is String -> when (raw.trim().lowercase(Locale.US)) {
+                        "true" -> true
+                        "false" -> false
+                        else -> fallback
+                    }
+                    else -> fallback
+                }
+            }
+
+            fun optStringSafe(key: String, fallback: String): String {
+                if (!obj.has(key) || obj.isNull(key)) return fallback
+                val raw = obj.opt(key)
+                return (raw as? String)?.trim() ?: fallback
+            }
+
+            val radar = optBooleanSafe("show_home_radar_card", current.showHomeRadarCard)
+            val statusFilterRaw = optStringSafe("default_home_status_filter", current.defaultHomeStatusFilter.id)
+            val statusFilter = HomeStatusFilterDefault.entries.firstOrNull { it.id == statusFilterRaw }
+                ?: current.defaultHomeStatusFilter
+            val widgetStyleRaw = optStringSafe("widget_bg_style", current.widgetBgStyle.id)
+            val widgetStyle = WidgetBgStyle.entries.firstOrNull { it.id == widgetStyleRaw }
+                ?: current.widgetBgStyle
+
+            return current.copy(
+                defaultDueHour = optIntBounded("default_due_hour", 0, 23, current.defaultDueHour),
+                defaultDueMinute = optIntBounded("default_due_minute", 0, 59, current.defaultDueMinute),
+                defaultCategory = optStringSafe("default_category", current.defaultCategory).take(50),
+                showHomeRadarCard = radar,
+                showCountdownBannerOnHome = radar,
+                collapseHomeMilestonesByDefault = optBooleanSafe(
+                    "collapse_home_milestones_by_default",
+                    current.collapseHomeMilestonesByDefault
+                ),
+                defaultHomeStatusFilter = statusFilter,
+                confirmBeforeComplete = optBooleanSafe("confirm_before_complete", current.confirmBeforeComplete),
+                morningDigestHour = optIntBounded("morning_digest_hour", 0, 23, current.morningDigestHour),
+                morningDigestMinute = optIntBounded("morning_digest_minute", 0, 59, current.morningDigestMinute),
+                eveningDigestHour = optIntBounded("evening_digest_hour", 0, 23, current.eveningDigestHour),
+                eveningDigestMinute = optIntBounded("evening_digest_minute", 0, 59, current.eveningDigestMinute),
+                dndEnabled = optBooleanSafe("dnd_enabled", current.dndEnabled),
+                dndStartHour = optIntBounded("dnd_start_hour", 0, 23, current.dndStartHour),
+                dndStartMinute = optIntBounded("dnd_start_minute", 0, 59, current.dndStartMinute),
+                dndEndHour = optIntBounded("dnd_end_hour", 0, 23, current.dndEndHour),
+                dndEndMinute = optIntBounded("dnd_end_minute", 0, 59, current.dndEndMinute),
+                widgetBgStyle = widgetStyle
+            )
         }
     }
 }
@@ -212,6 +401,7 @@ fun SettingsMenuSheet(
     preferences: AppPreferencesState,
     currentAcademicWeekBadge: String,
     allMemos: List<MemoItem>,
+    categories: List<CategoryTag> = emptyList(),
     onUpdatePreferences: (AppPreferencesState) -> Unit,
     onOpenWeekCalibrate: () -> Unit,
     onOpenPermissionGuide: () -> Unit = {},
@@ -241,7 +431,10 @@ fun SettingsMenuSheet(
     }
 
     var showPalettePicker by rememberSaveable { mutableStateOf(false) }
+    var showCustomSeedSheet by rememberSaveable { mutableStateOf(false) }
     var showSortOrderPicker by rememberSaveable { mutableStateOf(false) }
+    var showDefaultCategoryPicker by rememberSaveable { mutableStateOf(false) }
+    var activeTimePickerKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showSmartDdlReminderSheet by rememberSaveable { mutableStateOf(false) }
     var showCustomAiConfigSheet by rememberSaveable { mutableStateOf(false) }
     var showReminderOffsetPicker by rememberSaveable { mutableStateOf(false) }
@@ -460,7 +653,11 @@ fun SettingsMenuSheet(
                                 ) {
                                     // Top Workspace & Active Theme Overview Card
                                     SettingsAtelierHeroSummaryCard(
-                                        activeThemeLabel = if (isDynamicActive) "Material You 动态取色" else currentPalette.title,
+                                        activeThemeLabel = when {
+                                            isDynamicActive -> "Material You 动态取色"
+                                            currentPalette == CampusPalette.CUSTOM -> "自定义主色 ${CustomSeedColorEngine.formatHex(preferences.customSeedColor)}"
+                                            else -> currentPalette.title
+                                        },
                                         themeModeLabel = preferences.themeMode.label,
                                         pendingCount = pendingCount,
                                         completedCount = completedMemos.size,
@@ -475,7 +672,11 @@ fun SettingsMenuSheet(
                                         MinimalSettingRow(
                                             icon = Icons.Outlined.Palette,
                                             title = "外观与纸墨",
-                                            trailingText = if (isDynamicActive) "动态取色" else currentPalette.title,
+                                            trailingText = when {
+                                                isDynamicActive -> "动态取色"
+                                                currentPalette == CampusPalette.CUSTOM -> "自定义"
+                                                else -> currentPalette.title
+                                            },
                                             onClick = { activeSubPageName = SettingsSubPage.APPEARANCE.name },
                                             testTag = "settings_dir_appearance"
                                         )
@@ -623,6 +824,7 @@ fun SettingsMenuSheet(
                                         )
                                     )
                                 },
+                                onOpenCustomSeedPicker = { showCustomSeedSheet = true },
                                 onOpenPalettePicker = { showPalettePicker = true },
                                 onToggleCompactCard = { compact ->
                                     onUpdatePreferences(preferences.copy(compactCardMode = compact))
@@ -631,9 +833,23 @@ fun SettingsMenuSheet(
                         }
 
                         SettingsSubPage.HOME_TODO -> {
+                            val resolvedDefaultCat = ReminderSchedulePolicy.resolveDefaultCategory(
+                                savedCategory = preferences.defaultCategory,
+                                availableCategories = categories
+                            )
+                            val defaultCatLabel = if (preferences.defaultCategory.isBlank()) {
+                                "跟随首个分类（$resolvedDefaultCat）"
+                            } else if (categories.any { it.name == preferences.defaultCategory }) {
+                                preferences.defaultCategory
+                            } else {
+                                "已回退至 $resolvedDefaultCat"
+                            }
                             SettingsHomeTodoPage(
                                 preferences = preferences,
+                                resolvedDefaultCategoryLabel = defaultCatLabel,
                                 onOpenSortOrderPicker = { showSortOrderPicker = true },
+                                onOpenDefaultDueTimePicker = { activeTimePickerKey = "DEFAULT_DUE" },
+                                onOpenDefaultCategoryPicker = { showDefaultCategoryPicker = true },
                                 onUpdatePreferences = onUpdatePreferences,
                                 onToggleRequireManualCheckDaily = { requireManual ->
                                     MemoTimeEngine.setRequireManualCheckForDaily(context, requireManual)
@@ -653,7 +869,16 @@ fun SettingsMenuSheet(
                                 onToggleDailyDigest = { enabled ->
                                     dailyDigestEnabled = enabled
                                     DDLReminderGuardianWorker.setDailyDigestEnabled(context, enabled)
+                                    MemoAlarmScheduler.scheduleNextDailyPulse(context)
                                 },
+                                onOpenMorningDigestTimePicker = { activeTimePickerKey = "MORNING_DIGEST" },
+                                onOpenEveningDigestTimePicker = { activeTimePickerKey = "EVENING_DIGEST" },
+                                onToggleDndEnabled = { enabled ->
+                                    onUpdatePreferences(preferences.copy(dndEnabled = enabled))
+                                    MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                                },
+                                onOpenDndStartTimePicker = { activeTimePickerKey = "DND_START" },
+                                onOpenDndEndTimePicker = { activeTimePickerKey = "DND_END" },
                                 onToggleOngoingNotification = { enabled ->
                                     val updated = preferences.copy(enableOngoingNotification = enabled)
                                     onUpdatePreferences(updated)
@@ -686,6 +911,12 @@ fun SettingsMenuSheet(
                                 readyCount = readyCount,
                                 isBatteryUnrestricted = isBatteryUnrestricted,
                                 canExactAlarm = canExactAlarm,
+                                widgetBgStyle = preferences.widgetBgStyle,
+                                onSelectWidgetBgStyle = { style ->
+                                    onUpdatePreferences(preferences.copy(widgetBgStyle = style))
+                                    DDLAppWidgetProvider.requestWidgetUpdate(context)
+                                    onShowMessage("桌面小组件已切换为「${style.label}」")
+                                },
                                 onOpenPermissionGuide = onOpenPermissionGuide,
                                 onOpenBatterySettings = {
                                     OemKeepAliveHelper.openBatteryOptimizationSettings(context)
@@ -766,6 +997,7 @@ fun SettingsMenuSheet(
             currentPalette = CampusPalette.fromId(preferences.selectedPaletteId),
             isDarkMode = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
             useDynamicColor = preferences.useDynamicColor,
+            customSeedColor = preferences.customSeedColor,
             onSelectPalette = { palette ->
                 onUpdatePreferences(
                     preferences.copy(
@@ -774,10 +1006,38 @@ fun SettingsMenuSheet(
                     )
                 )
             },
+            onApplyCustomSeedColor = { seedArgb ->
+                onUpdatePreferences(
+                    preferences.copy(
+                        selectedPaletteId = CampusPalette.CUSTOM.id,
+                        customSeedColor = seedArgb,
+                        useDynamicColor = false
+                    )
+                )
+            },
             onToggleDynamicColor = { enabled ->
                 onUpdatePreferences(preferences.copy(useDynamicColor = enabled))
             },
             onDismiss = { showPalettePicker = false }
+        )
+    }
+
+    // 底部面板：自定义主色调色器（由设置外观页快选栏直接打开）
+    if (showCustomSeedSheet) {
+        CustomSeedColorBottomSheet(
+            initialSeedArgb = preferences.customSeedColor,
+            initialDarkPreview = MaterialTheme.colorScheme.surface.luminance() < 0.5f,
+            onApply = { seedArgb ->
+                onUpdatePreferences(
+                    preferences.copy(
+                        selectedPaletteId = CampusPalette.CUSTOM.id,
+                        customSeedColor = seedArgb,
+                        useDynamicColor = false
+                    )
+                )
+                showCustomSeedSheet = false
+            },
+            onDismiss = { showCustomSeedSheet = false }
         )
     }
 
@@ -800,6 +1060,147 @@ fun SettingsMenuSheet(
             },
             onDismiss = { showSortOrderPicker = false }
         )
+    }
+
+    // 底部面板：新建默认分类
+    if (showDefaultCategoryPicker) {
+        val fallbackCat = categories.firstOrNull()?.name ?: "个人"
+        val categoryOptions = remember(categories, fallbackCat) {
+            buildList {
+                add(
+                    MinimalistPickerOption(
+                        value = "",
+                        title = "跟随首个分类（$fallbackCat）",
+                        subtitle = "自动使用当前列表中的第一个分类标签",
+                        testTag = "settings_default_category_auto"
+                    )
+                )
+                categories.forEach { cat ->
+                    add(
+                        MinimalistPickerOption(
+                            value = cat.name,
+                            title = cat.name,
+                            subtitle = "新建待办时自动选中「${cat.name}」",
+                            testTag = "settings_default_category_${cat.name}"
+                        )
+                    )
+                }
+            }
+        }
+        val activeSelectedCat = if (
+            preferences.defaultCategory.isNotBlank() &&
+            categories.any { it.name == preferences.defaultCategory }
+        ) {
+            preferences.defaultCategory
+        } else {
+            ""
+        }
+        MinimalistOptionPickerSheet(
+            title = "新建默认分类",
+            caption = "仅在新建空白待办时自动带入，不改动已有事项分类",
+            options = categoryOptions,
+            selectedValue = activeSelectedCat,
+            onSelect = { catName ->
+                onUpdatePreferences(preferences.copy(defaultCategory = catName))
+            },
+            onDismiss = { showDefaultCategoryPicker = false }
+        )
+    }
+
+    // 统一主题 Compose M3 时间选择器：新建默认截止 / 早间简报 / 晚间盘点 / 免打扰起止
+    when (activeTimePickerKey) {
+        "DEFAULT_DUE" -> {
+            AtelierTimePickerDialog(
+                initialHour = preferences.defaultDueHour,
+                initialMinute = preferences.defaultDueMinute,
+                title = "新建默认截止时间",
+                onDismissRequest = { activeTimePickerKey = null },
+                onConfirm = { hour, minute ->
+                    activeTimePickerKey = null
+                    onUpdatePreferences(
+                        preferences.copy(
+                            defaultDueHour = hour,
+                            defaultDueMinute = minute
+                        )
+                    )
+                    onShowMessage("新建默认截止时间已设为 ${ReminderSchedulePolicy.formatHourMinute(hour, minute)}")
+                }
+            )
+        }
+        "MORNING_DIGEST" -> {
+            AtelierTimePickerDialog(
+                initialHour = preferences.morningDigestHour,
+                initialMinute = preferences.morningDigestMinute,
+                title = "早间简报时间",
+                onDismissRequest = { activeTimePickerKey = null },
+                onConfirm = { hour, minute ->
+                    activeTimePickerKey = null
+                    onUpdatePreferences(
+                        preferences.copy(
+                            morningDigestHour = hour,
+                            morningDigestMinute = minute
+                        )
+                    )
+                    MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                    onShowMessage("早间简报时间已更新为 ${ReminderSchedulePolicy.formatHourMinute(hour, minute)}")
+                }
+            )
+        }
+        "EVENING_DIGEST" -> {
+            AtelierTimePickerDialog(
+                initialHour = preferences.eveningDigestHour,
+                initialMinute = preferences.eveningDigestMinute,
+                title = "晚间盘点时间",
+                onDismissRequest = { activeTimePickerKey = null },
+                onConfirm = { hour, minute ->
+                    activeTimePickerKey = null
+                    onUpdatePreferences(
+                        preferences.copy(
+                            eveningDigestHour = hour,
+                            eveningDigestMinute = minute
+                        )
+                    )
+                    MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                    onShowMessage("晚间盘点时间已更新为 ${ReminderSchedulePolicy.formatHourMinute(hour, minute)}")
+                }
+            )
+        }
+        "DND_START" -> {
+            AtelierTimePickerDialog(
+                initialHour = preferences.dndStartHour,
+                initialMinute = preferences.dndStartMinute,
+                title = "免打扰开始时间",
+                onDismissRequest = { activeTimePickerKey = null },
+                onConfirm = { hour, minute ->
+                    activeTimePickerKey = null
+                    onUpdatePreferences(
+                        preferences.copy(
+                            dndStartHour = hour,
+                            dndStartMinute = minute
+                        )
+                    )
+                    MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                }
+            )
+        }
+        "DND_END" -> {
+            AtelierTimePickerDialog(
+                initialHour = preferences.dndEndHour,
+                initialMinute = preferences.dndEndMinute,
+                title = "免打扰结束时间",
+                onDismissRequest = { activeTimePickerKey = null },
+                onConfirm = { hour, minute ->
+                    activeTimePickerKey = null
+                    onUpdatePreferences(
+                        preferences.copy(
+                            dndEndHour = hour,
+                            dndEndMinute = minute
+                        )
+                    )
+                    MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                }
+            )
+        }
     }
 
     // 底部面板：自定义 DDL 智能提醒梯度与系统闹钟联动
@@ -837,7 +1238,7 @@ fun SettingsMenuSheet(
                 MinimalistPickerOption(360, "提前 6 小时", "当日冲刺预警", "settings_reminder_offset_360"),
                 MinimalistPickerOption(1440, "提前 1 天", "大作业或考试前日提醒", "settings_reminder_offset_1440"),
                 MinimalistPickerOption(2880, "提前 2 天", "阶段性复习预警", "settings_reminder_offset_2880"),
-                MinimalistPickerOption(4320, "提前 3 天", "重大截稿长周期提醒", "settings_reminder_offset_4320")
+                MinimalistPickerOption(4320, "提前 3 天", "重要考试或作业长周期提醒", "settings_reminder_offset_4320")
             )
         }
         MinimalistOptionPickerSheet(

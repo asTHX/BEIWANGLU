@@ -138,6 +138,8 @@ fun HomeScreen(
     onOpenNotificationSettings: () -> Unit = {},
     onDismissNotificationBanner: () -> Unit = {},
     compactCardMode: Boolean = false,
+    collapseMilestonesByDefault: Boolean = false,
+    confirmBeforeComplete: Boolean = true,
     memoSortOrder: MemoSortOrder = MemoSortOrder.BY_DEADLINE,
     precomputedHomeState: HomeDerivedState? = null,
     onSearchQueryChange: (String) -> Unit,
@@ -171,7 +173,7 @@ fun HomeScreen(
     var pendingCompleteMemo by remember { mutableStateOf<MemoItem?>(null) }
 
     val handleToggleComplete: (MemoItem) -> Unit = { targetMemo ->
-        if (!targetMemo.isCompleted) {
+        if (!targetMemo.isCompleted && confirmBeforeComplete) {
             pendingCompleteMemo = targetMemo
         } else {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -321,8 +323,8 @@ fun HomeScreen(
                     }
                 )
             }
-        } else if (showOverdueRescueBanner && overdueMemos.isNotEmpty()) {
-            // 1.5 Compact single-line fallback overdue bar when hero radar banner is hidden
+        } else if (showCountdownBanner && showOverdueRescueBanner && overdueMemos.isNotEmpty()) {
+            // 1.5 Compact single-line fallback overdue bar when radar is enabled but no countdown card is shown
             item(key = "overdue_rescue_banner") {
                 OverdueTasksRescueCard(
                     overdueMemos = overdueMemos,
@@ -529,6 +531,7 @@ fun HomeScreen(
             item(key = "milestone_groups_section") {
                 MilestoneGroupProgressSection(
                     groups = milestoneGroups,
+                    collapseByDefault = collapseMilestonesByDefault,
                     onToggleStageComplete = handleToggleComplete,
                     onStageClick = onEditMemo
                 )

@@ -199,7 +199,9 @@ class PomodoroForegroundService : Service() {
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_POMODORO_ONGOING_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_campus_memo)
+            .setColor(DDLNotificationHelper.BRAND_NOTIFICATION_COLOR)
+            .apply { DDLNotificationHelper.getAppLargeIcon(this@PomodoroForegroundService)?.let { setLargeIcon(it) } }
             .setContentTitle(phaseTitle)
             .setContentText(subtitle)
             .setContentIntent(contentPendingIntent)
@@ -393,7 +395,9 @@ class PomodoroForegroundService : Service() {
             )
 
             val notification = NotificationCompat.Builder(appContext, CHANNEL_POMODORO_COMPLETE_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setSmallIcon(R.drawable.ic_stat_campus_memo)
+                .setColor(DDLNotificationHelper.BRAND_NOTIFICATION_COLOR)
+                .apply { DDLNotificationHelper.getAppLargeIcon(appContext)?.let { setLargeIcon(it) } }
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))

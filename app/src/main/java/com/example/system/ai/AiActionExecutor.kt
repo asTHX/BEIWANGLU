@@ -21,7 +21,9 @@ data class AiExecutionDefaults(
     val defaultCategory: String = "个人",
     val defaultReminderOffsetMinutes: Int = 5,
     val defaultReminderMode: String = "NOTIFICATION",
-    val defaultShowInCountdown: Boolean = true
+    val defaultShowInCountdown: Boolean = true,
+    val defaultDueHour: Int? = null,
+    val defaultDueMinute: Int? = null
 )
 
 /**
@@ -588,6 +590,13 @@ object AiActionExecutor {
         val deadlineMillis = when {
             parsedDue != null -> parsedDue.millis
             parsedStart != null -> parsedStart.millis
+            defaults.defaultDueHour != null && defaults.defaultDueMinute != null -> {
+                com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoDueMillis(
+                    nowMillis = nowMillis,
+                    defaultHour = defaults.defaultDueHour,
+                    defaultMinute = defaults.defaultDueMinute
+                )
+            }
             else -> 0L
         }
         val startTimeMillis = when {

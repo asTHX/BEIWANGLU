@@ -439,13 +439,30 @@ internal fun MinimalSettingStatusRow(
  * Palette subtitle showing current palette name alongside three crisp color dots.
  */
 @Composable
-internal fun MinimalPaletteSubtitle(palette: CampusPalette) {
+internal fun MinimalPaletteSubtitle(
+    palette: CampusPalette,
+    customSeedColor: Int = CampusPalette.DEFAULT_CUSTOM_SEED_COLOR
+) {
+    val label = if (palette == CampusPalette.CUSTOM) {
+        "自定义 · ${com.example.ui.theme.CustomSeedColorEngine.formatHex(customSeedColor)}"
+    } else {
+        palette.title
+    }
+    val dots = if (palette == CampusPalette.CUSTOM) {
+        val derived = com.example.ui.theme.CustomSeedColorEngine.deriveColorScheme(
+            seedColor = Color(customSeedColor),
+            isDark = false
+        )
+        listOf(Color(customSeedColor), derived.primary, derived.secondary)
+    } else {
+        listOf(palette.previewPrimary, palette.previewSecondary, palette.previewSurface)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = palette.title,
+            text = label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -455,26 +472,16 @@ internal fun MinimalPaletteSubtitle(palette: CampusPalette) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            listOf(
-                palette.previewPrimary to false,
-                palette.previewSecondary to false,
-                palette.previewSurface to true
-            ).forEach { (dotColor, needsRing) ->
+            dots.forEach { dotColor ->
                 Box(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
                         .background(dotColor)
-                        .then(
-                            if (needsRing) {
-                                Modifier.border(
-                                    width = 0.6.dp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                                    shape = CircleShape
-                                )
-                            } else {
-                                Modifier
-                            }
+                        .border(
+                            width = 0.5.dp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                            shape = CircleShape
                         )
                 )
             }

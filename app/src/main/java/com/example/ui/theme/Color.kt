@@ -122,18 +122,44 @@ enum class CampusPalette(
         previewPrimary = Color(0xFF1E2229),
         previewSecondary = Color(0xFF4B5566),
         previewSurface = Color(0xFFF3F4F6)
+    ),
+    CUSTOM(
+        id = "custom",
+        title = "自定义主色",
+        subtitle = "挑选 1 个主色，自动生成整套深浅配色",
+        previewPrimary = Color(CustomSeedColorEngine.DEFAULT_SEED_ARGB),
+        previewSecondary = Color(0xFF8C5A3C),
+        previewSurface = Color(0xFFF6F2EE)
     );
 
-    fun colorScheme(darkTheme: Boolean): ColorScheme = when (this) {
+    fun colorScheme(
+        darkTheme: Boolean,
+        customSeedColorArgb: Int = DEFAULT_CUSTOM_SEED_COLOR
+    ): ColorScheme = when (this) {
         WARM_PAPER -> if (darkTheme) WarmPaperDarkScheme else WarmPaperLightScheme
         SWISS_PORCELAIN -> if (darkTheme) SwissPorcelainDarkScheme else SwissPorcelainLightScheme
         BOTANICAL_JADE -> if (darkTheme) BotanicalJadeDarkScheme else BotanicalJadeLightScheme
         ROSEWOOD_DUSK -> if (darkTheme) RosewoodDuskDarkScheme else RosewoodDuskLightScheme
         SCANDIC_INK -> if (darkTheme) ScandicInkDarkScheme else ScandicInkLightScheme
         NOCTURNE_CARBON -> if (darkTheme) NocturneCarbonDarkScheme else NocturneCarbonLightScheme
+        CUSTOM -> CustomSeedColorEngine.deriveColorScheme(
+            seedColor = Color(customSeedColorArgb),
+            isDark = darkTheme
+        )
     }
 
     companion object {
+        const val DEFAULT_CUSTOM_SEED_COLOR: Int = CustomSeedColorEngine.DEFAULT_SEED_ARGB
+
+        val STATIC_PALETTES: List<CampusPalette> = listOf(
+            WARM_PAPER,
+            SWISS_PORCELAIN,
+            BOTANICAL_JADE,
+            ROSEWOOD_DUSK,
+            SCANDIC_INK,
+            NOCTURNE_CARBON
+        )
+
         fun fromId(id: String?): CampusPalette {
             entries.firstOrNull { it.id == id }?.let { return it }
             return when (id) {

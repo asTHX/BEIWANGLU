@@ -155,62 +155,86 @@ class DDLReminderGuardianWorker(
             now: Long = System.currentTimeMillis()
         ) {
             if (!isDailyDigestEnabled(context)) return
-            val cal = Calendar.getInstance().apply { timeInMillis = now }
-            val hour = cal.get(Calendar.HOUR_OF_DAY)
-            val dateKey = SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date(now))
+            val appPrefs = com.example.ui.settings.AppPreferencesState.load(
+                context.getSharedPreferences(ReminderSchedulePolicy.THEME_PREFS_NAME, Context.MODE_PRIVATE)
+            )
+            if (
+                appPrefs.dndEnabled && ReminderSchedulePolicy.isInDndWindow(
+                    nowMillis = now,
+                    startHour = appPrefs.dndStartHour,
+                    startMinute = appPrefs.dndStartMinute,
+                    endHour = appPrefs.dndEndHour,
+                    endMinute = appPrefs.dndEndMinute
+                )
+            ) {
+                // Defer morning/evening digests during Do-Not-Disturb hours without consuming today's slot
+                return
+            }
+
             val prefs = context.getSharedPreferences(PREFS_GUARDIAN, Context.MODE_PRIVATE)
+            val morningDateKey = ReminderSchedulePolicy.matchDigestSlotDateKey(
+                nowMillis = now,
+                targetHour = appPrefs.morningDigestHour,
+                targetMinute = appPrefs.morningDigestMinute,
+                windowMinutes = 180
+            )
+            if (morningDateKey != null) {
+                val slotKey = "${morningDateKey}_MORNING"
+                if (prefs.getString(KEY_LAST_DIGEST_SLOT, null) == slotKey) return
 
-            when (hour) {
-                in 7..10 -> {
-                    val slotKey = "${dateKey}_MORNING"
-                    if (prefs.getString(KEY_LAST_DIGEST_SLOT, null) == slotKey) return
-
-                    val dueTodayOrTomorrow = activeMemos.filter { memo ->
-                        val effEnd = MemoTimeEngine.effectiveDeadlineMillis(memo)
-                        effEnd > 0L && (
-                            effEnd <= now ||
-                                MemoTimeEngine.isMemoOnDay(memo, now) ||
-                                MemoTimeEngine.isMemoOnDay(memo, now + 24 * 3600_000L)
-                            )
-                    }.sortedBy { MemoTimeEngine.effectiveDeadlineMillis(it) }
-
-                    if (dueTodayOrTomorrow.isNotEmpty()) {
-                        prefs.edit().putString(KEY_LAST_DIGEST_SLOT, slotKey).apply()
-                        val digestTitle = "早安简报 · 近期 ${dueTodayOrTomorrow.size} 项待完成"
-                        DDLNotificationHelper.showDailyDigestNotification(
-                            context = context,
-                            digestTitle = digestTitle,
-                            items = dueTodayOrTomorrow,
-                            scopeLabel = "今明两日",
-                            nowMillis = now
+                val dueTodayOrTomorrow = activeMemos.filter { memo ->
+                    val effEnd = MemoTimeEngine.effectiveDeadlineMillis(memo)
+                    effEnd > 0L && (
+                        effEnd <= now ||
+                            MemoTimeEngine.isMemoOnDay(memo, now) ||
+                            MemoTimeEngine.isMemoOnDay(memo, now + 24 * 3600_000L)
                         )
-                    }
+                }.sortedBy { MemoTimeEngine.effectiveDeadlineMillis(it) }
+
+                if (dueTodayOrTomorrow.isNotEmpty()) {
+                    prefs.edit().putString(KEY_LAST_DIGEST_SLOT, slotKey).apply()
+                    val digestTitle = "早安简报 · 近期 ${dueTodayOrTomorrow.size} 项待完成"
+                    DDLNotificationHelper.showDailyDigestNotification(
+                        context = context,
+                        digestTitle = digestTitle,
+                        items = dueTodayOrTomorrow,
+                        scopeLabel = "今明两日",
+                        nowMillis = now
+                    )
                 }
-                in 20..22 -> {
-                    val slotKey = "${dateKey}_EVENING"
-                    if (prefs.getString(KEY_LAST_DIGEST_SLOT, null) == slotKey) return
+                return
+            }
 
-                    val horizonEnd = now + 72 * 3600_000L
-                    val upcoming72h = activeMemos.filter { memo ->
-                        val effEnd = MemoTimeEngine.effectiveDeadlineMillis(memo)
-                        val effStart = MemoTimeEngine.effectiveStartMillis(memo)
-                        effEnd > 0L && (
-                            effEnd <= horizonEnd ||
-                                (effStart in 1..horizonEnd)
-                            )
-                    }.sortedBy { MemoTimeEngine.effectiveDeadlineMillis(it) }
+            val eveningDateKey = ReminderSchedulePolicy.matchDigestSlotDateKey(
+                nowMillis = now,
+                targetHour = appPrefs.eveningDigestHour,
+                targetMinute = appPrefs.eveningDigestMinute,
+                windowMinutes = 180
+            )
+            if (eveningDateKey != null) {
+                val slotKey = "${eveningDateKey}_EVENING"
+                if (prefs.getString(KEY_LAST_DIGEST_SLOT, null) == slotKey) return
 
-                    if (upcoming72h.isNotEmpty()) {
-                        prefs.edit().putString(KEY_LAST_DIGEST_SLOT, slotKey).apply()
-                        val digestTitle = "晚间盘点 · 近期 ${upcoming72h.size} 项待完成"
-                        DDLNotificationHelper.showDailyDigestNotification(
-                            context = context,
-                            digestTitle = digestTitle,
-                            items = upcoming72h,
-                            scopeLabel = "未来 72 小时内",
-                            nowMillis = now
+                val horizonEnd = now + 72 * 3600_000L
+                val upcoming72h = activeMemos.filter { memo ->
+                    val effEnd = MemoTimeEngine.effectiveDeadlineMillis(memo)
+                    val effStart = MemoTimeEngine.effectiveStartMillis(memo)
+                    effEnd > 0L && (
+                        effEnd <= horizonEnd ||
+                            (effStart in 1..horizonEnd)
                         )
-                    }
+                }.sortedBy { MemoTimeEngine.effectiveDeadlineMillis(it) }
+
+                if (upcoming72h.isNotEmpty()) {
+                    prefs.edit().putString(KEY_LAST_DIGEST_SLOT, slotKey).apply()
+                    val digestTitle = "晚间盘点 · 近期 ${upcoming72h.size} 项待完成"
+                    DDLNotificationHelper.showDailyDigestNotification(
+                        context = context,
+                        digestTitle = digestTitle,
+                        items = upcoming72h,
+                        scopeLabel = "未来 72 小时内",
+                        nowMillis = now
+                    )
                 }
             }
         }

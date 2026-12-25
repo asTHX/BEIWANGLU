@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Monochrome status-bar silhouette mirroring the folded-corner memo pad, checkmark, and pencil app icon -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5.5,3 L13.8,3 L13.8,8.6 C13.8,9.48 14.52,10.2 15.4,10.2 L21,10.2 L21,18.5 C21,19.88 19.88,21 18.5,21 L5.5,21 C4.12,21 3,19.88 3,18.5 L3,5.5 C3,4.12 4.12,3 5.5,3 Z M6.4,7.0 L11.0,7.0 A0.8,0.8 0 0 1 11.0,8.6 L6.4,8.6 A0.8,0.8 0 0 1 6.4,7.0 Z M6.4,10.2 L12.0,10.2 A0.8,0.8 0 0 1 12.0,11.8 L6.4,11.8 A0.8,0.8 0 0 1 6.4,10.2 Z M5.55,16.45 L6.6,15.4 L7.5,16.3 L9.75,14.05 L10.8,15.1 L7.5,18.4 Z M11.8,18.8 L12.55,16.45 L16.8,12.2 L18.4,13.8 L14.15,18.05 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15.4,3.1 L20.9,8.6 L16.2,8.6 C15.76,8.6 15.4,8.24 15.4,7.8 Z" />
+</vector>

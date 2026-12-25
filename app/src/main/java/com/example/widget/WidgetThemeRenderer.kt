@@ -57,10 +57,14 @@ internal object WidgetThemeRenderer {
                 context = context,
                 snapshot = snapshot,
                 darkTheme = isDark,
-                fallbackPalette = selectedPalette
+                fallbackPalette = selectedPalette,
+                fallbackCustomSeedColor = appPrefs.customSeedColor
             )
         } else {
-            selectedPalette.colorScheme(isDark)
+            selectedPalette.colorScheme(
+                darkTheme = isDark,
+                customSeedColorArgb = appPrefs.customSeedColor
+            )
         }
 
         val surfaceBase = colorScheme.surfaceContainer.toArgb()
@@ -75,13 +79,27 @@ internal object WidgetThemeRenderer {
         val outlineVariant = colorScheme.outlineVariant.toArgb()
         val errorColor = colorScheme.error.toArgb()
 
-        // High-opacity paper-feel card (>=97% alpha) prevents desktop wallpaper dots from bleeding through
-        val cardFill = ColorUtils.setAlphaComponent(surfaceBase, if (isDark) 0xF7 else 0xFA)
-        val cardBorder = ColorUtils.setAlphaComponent(
-            outlineVariant,
+        val isTranslucent = appPrefs.widgetBgStyle == com.example.ui.settings.WidgetBgStyle.TRANSLUCENT
+        // SOLID: ~96-97% high-opacity paper card; TRANSLUCENT: ~86-88% translucent glass card blending with wallpaper
+        val cardFillAlpha = if (isTranslucent) {
+            if (isDark) 0xDC else 0xE0
+        } else {
+            if (isDark) 0xF5 else 0xF7
+        }
+        val spotlightFillAlpha = if (isTranslucent) {
+            if (isDark) 0xD9 else 0xE6
+        } else {
+            if (isDark) 0xF5 else 0xFC
+        }
+        val cardBorderAlpha = if (isTranslucent) {
+            if (isDark) 0x6E else 0x8A
+        } else {
             if (isDark) 0x54 else 0x78
-        )
-        val spotlightFill = ColorUtils.setAlphaComponent(spotlightBase, if (isDark) 0xF5 else 0xFC)
+        }
+
+        val cardFill = ColorUtils.setAlphaComponent(surfaceBase, cardFillAlpha)
+        val cardBorder = ColorUtils.setAlphaComponent(outlineVariant, cardBorderAlpha)
+        val spotlightFill = ColorUtils.setAlphaComponent(spotlightBase, spotlightFillAlpha)
         val spotlightBorder = ColorUtils.setAlphaComponent(
             outlineVariant,
             if (isDark) 0x36 else 0x4D

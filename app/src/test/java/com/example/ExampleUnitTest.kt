@@ -23,13 +23,15 @@ class ExampleUnitTest {
 
     @Test
     fun campusPalettes_hasAllSixConfiguredThemes() {
-        assertEquals(6, CampusPalette.entries.size)
+        assertEquals(6, CampusPalette.STATIC_PALETTES.size)
+        assertEquals(7, CampusPalette.entries.size)
         assertEquals(CampusPalette.WARM_PAPER, CampusPalette.fromId("warm_paper"))
         assertEquals(CampusPalette.SWISS_PORCELAIN, CampusPalette.fromId("swiss_porcelain"))
         assertEquals(CampusPalette.BOTANICAL_JADE, CampusPalette.fromId("botanical_jade"))
         assertEquals(CampusPalette.ROSEWOOD_DUSK, CampusPalette.fromId("rosewood_dusk"))
         assertEquals(CampusPalette.SCANDIC_INK, CampusPalette.fromId("scandic_ink"))
         assertEquals(CampusPalette.NOCTURNE_CARBON, CampusPalette.fromId("nocturne_carbon"))
+        assertEquals(CampusPalette.CUSTOM, CampusPalette.fromId("custom"))
         // Legacy ID upgrade compatibility
         assertEquals(CampusPalette.WARM_PAPER, CampusPalette.fromId("moleskine_paper"))
         assertEquals(CampusPalette.SWISS_PORCELAIN, CampusPalette.fromId("swiss_graphite"))
@@ -37,6 +39,66 @@ class ExampleUnitTest {
         assertEquals(CampusPalette.BOTANICAL_JADE, CampusPalette.fromId("morandi_zen"))
         assertEquals(CampusPalette.ROSEWOOD_DUSK, CampusPalette.fromId("kyoto_hojicha"))
         assertEquals(CampusPalette.SCANDIC_INK, CampusPalette.fromId("nordic_slate"))
+    }
+
+    @Test
+    fun customSeedColorEngine_enforcesWcagContrastEvenForExtremeInputs() {
+        val seeds = com.example.ui.theme.CustomSeedColorEngine.PRESETS.map { it.argb } + listOf(
+            0xFFFFFFFF.toInt(), // Pure white
+            0xFF000000.toInt(), // Pure black
+            0xFFFFE600.toInt(), // Bright yellow
+            0xFF00FF00.toInt(), // Pure neon green
+            0xFFFF00FF.toInt(), // Pure magenta
+            0xFF0000FF.toInt()  // Pure blue
+        )
+
+        seeds.forEach { seedArgb ->
+            listOf(false, true).forEach { isDark ->
+                val scheme = com.example.ui.theme.CustomSeedColorEngine.deriveColorScheme(
+                    seedColor = androidx.compose.ui.graphics.Color(seedArgb),
+                    isDark = isDark
+                )
+                val label = "${com.example.ui.theme.CustomSeedColorEngine.formatHex(seedArgb)} dark=$isDark"
+                assertTrue(
+                    "onPrimary/primary contrast < 4.5 for $label",
+                    com.example.ui.theme.CustomSeedColorEngine.contrastRatio(scheme.onPrimary, scheme.primary) >= 4.5
+                )
+                assertTrue(
+                    "onPrimaryContainer/primaryContainer contrast < 4.5 for $label",
+                    com.example.ui.theme.CustomSeedColorEngine.contrastRatio(scheme.onPrimaryContainer, scheme.primaryContainer) >= 4.5
+                )
+                assertTrue(
+                    "onSecondary/secondary contrast < 4.5 for $label",
+                    com.example.ui.theme.CustomSeedColorEngine.contrastRatio(scheme.onSecondary, scheme.secondary) >= 4.5
+                )
+                assertTrue(
+                    "onSecondaryContainer/secondaryContainer contrast < 4.5 for $label",
+                    com.example.ui.theme.CustomSeedColorEngine.contrastRatio(scheme.onSecondaryContainer, scheme.secondaryContainer) >= 4.5
+                )
+                assertTrue(
+                    "onSurface/surface contrast < 4.5 for $label",
+                    com.example.ui.theme.CustomSeedColorEngine.contrastRatio(scheme.onSurface, scheme.surface) >= 4.5
+                )
+                assertTrue(
+                    "onSurfaceVariant/surface contrast < 4.5 for $label",
+                    com.example.ui.theme.CustomSeedColorEngine.contrastRatio(scheme.onSurfaceVariant, scheme.surface) >= 4.5
+                )
+                assertTrue(
+                    "primary/surface contrast < 4.5 for $label",
+                    com.example.ui.theme.CustomSeedColorEngine.contrastRatio(scheme.primary, scheme.surface) >= 4.5
+                )
+            }
+        }
+    }
+
+    @Test
+    fun customSeedColorEngine_hexParsingAndFormatting_handlesValidAndInvalidStrings() {
+        assertEquals(0xFF4A6FA5.toInt(), com.example.ui.theme.CustomSeedColorEngine.parseHexOrNull("#4a6fa5"))
+        assertEquals(0xFFB86B43.toInt(), com.example.ui.theme.CustomSeedColorEngine.parseHexOrNull("B86B43"))
+        assertEquals("#4A6FA5", com.example.ui.theme.CustomSeedColorEngine.formatHex(0xFF4A6FA5.toInt()))
+        assertNull(com.example.ui.theme.CustomSeedColorEngine.parseHexOrNull("#12345"))
+        assertNull(com.example.ui.theme.CustomSeedColorEngine.parseHexOrNull("#GGGGGG"))
+        assertNull(com.example.ui.theme.CustomSeedColorEngine.parseHexOrNull(""))
     }
 
     @Test
@@ -339,7 +401,97 @@ class ExampleUnitTest {
         assertEquals(7, nextCal2.get(java.util.Calendar.HOUR_OF_DAY))
         assertEquals(30, nextCal2.get(java.util.Calendar.MINUTE))
     }
+
+    @Test
+    fun reminderSchedulePolicy_isInDndWindow_handlesCrossMidnightSameDayAndEqualBounds() {
+        fun millisAt(hour: Int, minute: Int): Long = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.MAY, 20, hour, minute, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        // Cross-midnight 23:00 -> 07:00
+        assertTrue(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(23, 0), 23, 0, 7, 0))
+        assertTrue(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(23, 45), 23, 0, 7, 0))
+        assertTrue(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(0, 15), 23, 0, 7, 0))
+        assertTrue(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(6, 59), 23, 0, 7, 0))
+        assertFalse(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(7, 0), 23, 0, 7, 0))
+        assertFalse(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(14, 30), 23, 0, 7, 0))
+        assertFalse(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(22, 59), 23, 0, 7, 0))
+
+        // Same-day 12:30 -> 14:00
+        assertTrue(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(12, 30), 12, 30, 14, 0))
+        assertTrue(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(13, 15), 12, 30, 14, 0))
+        assertFalse(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(14, 0), 12, 30, 14, 0))
+        assertFalse(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(11, 59), 12, 30, 14, 0))
+
+        // Equal start and end -> inactive
+        assertFalse(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(23, 0), 23, 0, 23, 0))
+        assertFalse(com.example.system.ReminderSchedulePolicy.isInDndWindow(millisAt(3, 0), 23, 0, 23, 0))
+    }
+
+    @Test
+    fun reminderSchedulePolicy_computeDefaultNewMemoDueMillis_rollsToTomorrowWhenPassed() {
+        val morningNow = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.MAY, 20, 10, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val sameDayDue = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoDueMillis(
+            nowMillis = morningNow,
+            defaultHour = 17,
+            defaultMinute = 0
+        )
+        val sameDayCal = java.util.Calendar.getInstance().apply { timeInMillis = sameDayDue }
+        assertEquals(20, sameDayCal.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(17, sameDayCal.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(0, sameDayCal.get(java.util.Calendar.MINUTE))
+
+        val eveningNow = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.MAY, 20, 21, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val rolledDue = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoDueMillis(
+            nowMillis = eveningNow,
+            defaultHour = 17,
+            defaultMinute = 0
+        )
+        val rolledCal = java.util.Calendar.getInstance().apply { timeInMillis = rolledDue }
+        assertEquals(21, rolledCal.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(17, rolledCal.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(0, rolledCal.get(java.util.Calendar.MINUTE))
+    }
+
+    @Test
+    fun reminderSchedulePolicy_resolveDefaultCategory_fallsBackSafelyWhenDeleted() {
+        val cats = listOf(
+            com.example.data.model.CategoryTag(id = "1", name = "课程作业"),
+            com.example.data.model.CategoryTag(id = "2", name = "考试复习")
+        )
+        assertEquals("考试复习", com.example.system.ReminderSchedulePolicy.resolveDefaultCategory("考试复习", cats))
+        assertEquals("课程作业", com.example.system.ReminderSchedulePolicy.resolveDefaultCategory("已删除标签", cats))
+        assertEquals("课程作业", com.example.system.ReminderSchedulePolicy.resolveDefaultCategory("", cats))
+        assertEquals("个人", com.example.system.ReminderSchedulePolicy.resolveDefaultCategory("任意", emptyList()))
+    }
+
+    @Test
+    fun memoAlarmScheduler_computeNextDailyPulseMillis_honorsCustomDigestTimes() {
+        val afternoon = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.MAY, 20, 18, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val nextPulse = com.example.system.MemoAlarmScheduler.computeNextDailyPulseMillis(
+            nowMillis = afternoon,
+            morningHour = 8,
+            morningMinute = 15,
+            eveningHour = 21,
+            eveningMinute = 45
+        )
+        val nextCal = java.util.Calendar.getInstance().apply { timeInMillis = nextPulse }
+        assertEquals(20, nextCal.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(21, nextCal.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(45, nextCal.get(java.util.Calendar.MINUTE))
+    }
 }
+
 
 
 

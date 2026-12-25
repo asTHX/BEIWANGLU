@@ -1,10 +1,13 @@
 package com.example.ui.settings
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +34,9 @@ import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AlarmOn
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.CloudDone
@@ -40,20 +45,28 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.Label
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.UnfoldLess
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -65,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +94,7 @@ import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusPalette
 import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.ChronoTypography
+import com.example.ui.theme.CustomSeedColorEngine
 import com.example.ui.theme.DynamicColorSource
 import com.example.ui.theme.DynamicWallpaperColorEngine
 import com.example.ui.theme.EmphasizedTypography
@@ -121,6 +136,7 @@ private fun SettingsSubPageContainer(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SettingsAppearancePage(
     preferences: AppPreferencesState,
@@ -129,6 +145,7 @@ internal fun SettingsAppearancePage(
     onToggleDynamicColor: (Boolean) -> Unit,
     onToggleImmersiveFullscreen: (Boolean) -> Unit,
     onSelectPalette: (CampusPalette) -> Unit = {},
+    onOpenCustomSeedPicker: () -> Unit = {},
     onOpenPalettePicker: () -> Unit,
     onToggleCompactCard: (Boolean) -> Unit
 ) {
@@ -174,7 +191,7 @@ internal fun SettingsAppearancePage(
             title = "纸墨护眼主题快选"
         )
         AtelierSettingsGroupCard {
-            // Inline horizontal 6-palette swatch rail for effortless 1-tap preview & switch
+            // Inline horizontal 6-palette + Custom swatch rail for effortless 1-tap preview & switch
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -183,7 +200,7 @@ internal fun SettingsAppearancePage(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                CampusPalette.entries.forEach { palette ->
+                CampusPalette.STATIC_PALETTES.forEach { palette ->
                     val scheme = palette.colorScheme(isDarkMode)
                     val isSelected = !preferences.useDynamicColor && palette == currentPalette
                     Surface(
@@ -213,25 +230,15 @@ internal fun SettingsAppearancePage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(scheme.primary)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(scheme.secondary)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(12.dp)
-                                            .clip(CircleShape)
-                                            .background(scheme.surfaceContainerLowest)
-                                            .border(0.6.dp, scheme.outlineVariant, CircleShape)
-                                    )
+                                    listOf(scheme.primary, scheme.secondary, scheme.surfaceContainerLowest).forEach { dot ->
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(dot)
+                                                .border(0.5.dp, scheme.onSurface.copy(alpha = 0.22f), CircleShape)
+                                        )
+                                    }
                                 }
                                 if (isSelected) {
                                     Box(
@@ -261,6 +268,78 @@ internal fun SettingsAppearancePage(
                         }
                     }
                 }
+
+                // 7th swatch: Custom Seed Color (tap selects; tap when selected or long-press opens customizer)
+                val customScheme = CustomSeedColorEngine.deriveColorScheme(
+                    seedColor = Color(preferences.customSeedColor),
+                    isDark = isDarkMode
+                )
+                val isCustomSelected = !preferences.useDynamicColor && currentPalette == CampusPalette.CUSTOM
+                Surface(
+                    shape = CampusShapeTokens.medium,
+                    color = customScheme.surfaceContainerLow,
+                    border = if (isCustomSelected) {
+                        BorderStroke(2.dp, customScheme.primary)
+                    } else {
+                        BorderStroke(1.dp, customScheme.outlineVariant)
+                    },
+                    modifier = Modifier
+                        .width(104.dp)
+                        .heightIn(min = 78.dp)
+                        .clip(CampusShapeTokens.medium)
+                        .combinedClickable(
+                            onClick = {
+                                if (isCustomSelected) {
+                                    onOpenCustomSeedPicker()
+                                } else {
+                                    onSelectPalette(CampusPalette.CUSTOM)
+                                }
+                            },
+                            onLongClick = onOpenCustomSeedPicker
+                        )
+                        .testTag("settings_quick_palette_custom")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf(
+                                    Color(preferences.customSeedColor),
+                                    customScheme.primary,
+                                    customScheme.secondary
+                                ).forEach { dot ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(dot)
+                                            .border(0.5.dp, customScheme.onSurface.copy(alpha = 0.22f), CircleShape)
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = if (isCustomSelected) Icons.Filled.Check else Icons.Outlined.Edit,
+                                contentDescription = "自定义主色",
+                                tint = customScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                        Text(
+                            text = "自定义",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isCustomSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = customScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
 
             AtelierSettingsHairlineDivider()
@@ -276,7 +355,12 @@ internal fun SettingsAppearancePage(
                 subtitleContent = if (supportsDynamicColor && preferences.useDynamicColor) {
                     null
                 } else {
-                    { MinimalPaletteSubtitle(palette = currentPalette) }
+                    {
+                        MinimalPaletteSubtitle(
+                            palette = currentPalette,
+                            customSeedColor = preferences.customSeedColor
+                        )
+                    }
                 },
                 onClick = onOpenPalettePicker,
                 testTag = "settings_palette_row"
@@ -313,34 +397,40 @@ internal fun SettingsAppearancePage(
 @Composable
 internal fun SettingsHomeTodoPage(
     preferences: AppPreferencesState,
+    resolvedDefaultCategoryLabel: String,
     onOpenSortOrderPicker: () -> Unit,
+    onOpenDefaultDueTimePicker: () -> Unit,
+    onOpenDefaultCategoryPicker: () -> Unit,
     onUpdatePreferences: (AppPreferencesState) -> Unit,
     onToggleRequireManualCheckDaily: (Boolean) -> Unit
 ) {
+    val defaultDueTimeText = com.example.system.ReminderSchedulePolicy.formatHourMinute(
+        preferences.defaultDueHour,
+        preferences.defaultDueMinute
+    )
+
     SettingsSubPageContainer(testTag = "settings_subpage_home_todo") {
         AtelierSettingsGroupHeader(
-            title = "首页模块与排序"
+            title = "新建待办默认值"
         )
         AtelierSettingsGroupCard {
             MinimalSettingRow(
-                icon = Icons.AutoMirrored.Outlined.Sort,
-                title = "列表排序规则",
-                subtitle = preferences.memoSortOrder.label,
-                onClick = onOpenSortOrderPicker,
-                testTag = "settings_sort_order_row"
+                icon = Icons.Outlined.Schedule,
+                title = "新建默认截止时间",
+                subtitle = "$defaultDueTimeText · 今日已过则自动顺延至明日",
+                tabularSubtitle = true,
+                onClick = onOpenDefaultDueTimePicker,
+                testTag = "settings_default_due_time_row"
             )
 
             AtelierSettingsHairlineDivider()
 
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.DashboardCustomize,
-                title = "显示顶部 DDL 倒计时",
-                subtitle = "首页顶部轮播临近截止事项",
-                checked = preferences.showCountdownBannerOnHome,
-                onCheckedChange = {
-                    onUpdatePreferences(preferences.copy(showCountdownBannerOnHome = it))
-                },
-                testTag = "settings_show_countdown_banner_switch"
+            MinimalSettingRow(
+                icon = Icons.Outlined.Label,
+                title = "新建默认分类",
+                subtitle = resolvedDefaultCategoryLabel,
+                onClick = onOpenDefaultCategoryPicker,
+                testTag = "settings_default_category_row"
             )
 
             AtelierSettingsHairlineDivider()
@@ -355,13 +445,58 @@ internal fun SettingsHomeTodoPage(
                 },
                 testTag = "settings_default_show_in_countdown_switch"
             )
+        }
+
+        AtelierSettingsGroupHeader(
+            title = "首页显隐与默认筛选"
+        )
+        AtelierSettingsGroupCard {
+            MinimalSettingRow(
+                icon = Icons.AutoMirrored.Outlined.Sort,
+                title = "列表排序规则",
+                subtitle = preferences.memoSortOrder.label,
+                onClick = onOpenSortOrderPicker,
+                testTag = "settings_sort_order_row"
+            )
+
+            AtelierSettingsHairlineDivider()
+
+            AtelierInlineSegmentedChoiceRow(
+                icon = Icons.Outlined.FilterList,
+                title = "首页默认筛选",
+                subtitle = "仅控制冷启动初始状态，不影响手动切换与今日进度统计",
+                options = HomeStatusFilterDefault.entries.map { it to it.label },
+                selected = preferences.defaultHomeStatusFilter,
+                onSelect = { chosen ->
+                    onUpdatePreferences(preferences.copy(defaultHomeStatusFilter = chosen))
+                },
+                testTagPrefix = "settings_home_status_filter"
+            )
+
+            AtelierSettingsHairlineDivider()
+
+            MinimalSettingSwitchRow(
+                icon = Icons.Outlined.DashboardCustomize,
+                title = "显示顶部 DDL 雷达卡",
+                subtitle = "关闭后隐藏顶部雷达卡与合并逾期条，主列表仍保留全部事项",
+                checked = preferences.showHomeRadarCard,
+                onCheckedChange = { enabled ->
+                    onUpdatePreferences(
+                        preferences.copy(
+                            showHomeRadarCard = enabled,
+                            showCountdownBannerOnHome = enabled
+                        )
+                    )
+                },
+                testTag = "settings_show_home_radar_card_switch"
+            )
 
             AtelierSettingsHairlineDivider()
 
             MinimalSettingSwitchRow(
                 icon = Icons.Outlined.EventAvailable,
                 title = "显示首页「今日待办」卡片",
-                subtitle = "聚合展示当天待推进任务",
+                subtitle = "聚合展示当天待推进任务与进度",
                 checked = preferences.showTodayTodoCardOnHome,
                 onCheckedChange = {
                     onUpdatePreferences(preferences.copy(showTodayTodoCardOnHome = it))
@@ -374,19 +509,45 @@ internal fun SettingsHomeTodoPage(
             MinimalSettingSwitchRow(
                 icon = Icons.Outlined.WarningAmber,
                 title = "显示逾期顺延预警",
-                subtitle = "任务过期后提示一键顺延至明天",
+                subtitle = "雷达卡开启时，任务过期提示一键顺延至明天",
                 checked = preferences.showOverdueRescueBannerOnHome,
                 onCheckedChange = {
                     onUpdatePreferences(preferences.copy(showOverdueRescueBannerOnHome = it))
                 },
                 testTag = "settings_show_overdue_banner_switch"
             )
+
+            AtelierSettingsHairlineDivider()
+
+            MinimalSettingSwitchRow(
+                icon = Icons.Outlined.UnfoldLess,
+                title = "默认折叠里程碑",
+                subtitle = "冷启动时先收起阶段计划卡片，点击标题仍可展开",
+                checked = preferences.collapseHomeMilestonesByDefault,
+                onCheckedChange = {
+                    onUpdatePreferences(preferences.copy(collapseHomeMilestonesByDefault = it))
+                },
+                testTag = "settings_collapse_milestones_switch"
+            )
         }
 
         AtelierSettingsGroupHeader(
-            title = "每日打卡行为"
+            title = "勾选与打卡行为"
         )
         AtelierSettingsGroupCard {
+            MinimalSettingSwitchRow(
+                icon = Icons.Outlined.CheckBox,
+                title = "完成前二次确认",
+                subtitle = "关闭后点圆点或右滑直接完成，并弹出撤销提示",
+                checked = preferences.confirmBeforeComplete,
+                onCheckedChange = {
+                    onUpdatePreferences(preferences.copy(confirmBeforeComplete = it))
+                },
+                testTag = "settings_confirm_before_complete_switch"
+            )
+
+            AtelierSettingsHairlineDivider()
+
             MinimalSettingSwitchRow(
                 icon = Icons.Outlined.TaskAlt,
                 title = "每日任务需手动打卡",
@@ -408,6 +569,11 @@ internal fun SettingsRemindersPage(
     onOpenReminderOffsetPicker: () -> Unit,
     onOpenReminderModePicker: () -> Unit,
     onToggleDailyDigest: (Boolean) -> Unit,
+    onOpenMorningDigestTimePicker: () -> Unit,
+    onOpenEveningDigestTimePicker: () -> Unit,
+    onToggleDndEnabled: (Boolean) -> Unit,
+    onOpenDndStartTimePicker: () -> Unit,
+    onOpenDndEndTimePicker: () -> Unit,
     onToggleOngoingNotification: (Boolean) -> Unit
 ) {
     val offsetLabel = SmartDdlReminderConfig.formatOffsetLabel(
@@ -419,6 +585,29 @@ internal fun SettingsRemindersPage(
         "NOTIFICATION_CONTINUOUS" -> "持续阶段通知"
         "ALARM" -> "同步系统闹钟"
         else -> "单次通知"
+    }
+    val morningTimeText = com.example.system.ReminderSchedulePolicy.formatHourMinute(
+        preferences.morningDigestHour,
+        preferences.morningDigestMinute
+    )
+    val eveningTimeText = com.example.system.ReminderSchedulePolicy.formatHourMinute(
+        preferences.eveningDigestHour,
+        preferences.eveningDigestMinute
+    )
+    val dndStartText = com.example.system.ReminderSchedulePolicy.formatHourMinute(
+        preferences.dndStartHour,
+        preferences.dndStartMinute
+    )
+    val dndEndText = com.example.system.ReminderSchedulePolicy.formatHourMinute(
+        preferences.dndEndHour,
+        preferences.dndEndMinute
+    )
+    val dndStartMin = preferences.dndStartHour * 60 + preferences.dndStartMinute
+    val dndEndMin = preferences.dndEndHour * 60 + preferences.dndEndMinute
+    val dndEndLabel = when {
+        dndStartMin == dndEndMin -> "$dndEndText · 起止相同暂不生效"
+        dndStartMin > dndEndMin -> "次日 $dndEndText"
+        else -> dndEndText
     }
 
     SettingsSubPageContainer(testTag = "settings_subpage_reminders") {
@@ -474,6 +663,32 @@ internal fun SettingsRemindersPage(
                 testTag = "settings_daily_digest_switch"
             )
 
+            AnimatedVisibility(visible = dailyDigestEnabled) {
+                Column {
+                    AtelierSettingsHairlineDivider()
+
+                    MinimalSettingRow(
+                        icon = Icons.Outlined.WbSunny,
+                        title = "早间简报时间",
+                        subtitle = morningTimeText,
+                        tabularSubtitle = true,
+                        onClick = onOpenMorningDigestTimePicker,
+                        testTag = "settings_morning_digest_time_row"
+                    )
+
+                    AtelierSettingsHairlineDivider()
+
+                    MinimalSettingRow(
+                        icon = Icons.Outlined.Bedtime,
+                        title = "晚间盘点时间",
+                        subtitle = eveningTimeText,
+                        tabularSubtitle = true,
+                        onClick = onOpenEveningDigestTimePicker,
+                        testTag = "settings_evening_digest_time_row"
+                    )
+                }
+            }
+
             AtelierSettingsHairlineDivider()
 
             MinimalSettingSwitchRow(
@@ -484,6 +699,46 @@ internal fun SettingsRemindersPage(
                 onCheckedChange = onToggleOngoingNotification,
                 testTag = "settings_ongoing_notification_switch"
             )
+        }
+
+        AtelierSettingsGroupHeader(
+            title = "免打扰时段"
+        )
+        AtelierSettingsGroupCard {
+            MinimalSettingSwitchRow(
+                icon = Icons.Outlined.DoNotDisturbOn,
+                title = "开启免打扰时段",
+                subtitle = "仅静默普通提醒与盘点，不拦截系统闹钟强唤醒",
+                checked = preferences.dndEnabled,
+                onCheckedChange = onToggleDndEnabled,
+                testTag = "settings_dnd_enabled_switch"
+            )
+
+            AnimatedVisibility(visible = preferences.dndEnabled) {
+                Column {
+                    AtelierSettingsHairlineDivider()
+
+                    MinimalSettingRow(
+                        icon = Icons.Outlined.Schedule,
+                        title = "免打扰开始时间",
+                        subtitle = dndStartText,
+                        tabularSubtitle = true,
+                        onClick = onOpenDndStartTimePicker,
+                        testTag = "settings_dnd_start_time_row"
+                    )
+
+                    AtelierSettingsHairlineDivider()
+
+                    MinimalSettingRow(
+                        icon = Icons.Outlined.Schedule,
+                        title = "免打扰结束时间",
+                        subtitle = dndEndLabel,
+                        tabularSubtitle = true,
+                        onClick = onOpenDndEndTimePicker,
+                        testTag = "settings_dnd_end_time_row"
+                    )
+                }
+            }
         }
     }
 }
@@ -528,6 +783,8 @@ internal fun SettingsPermissionsWidgetsPage(
     readyCount: Int,
     isBatteryUnrestricted: Boolean,
     canExactAlarm: Boolean,
+    widgetBgStyle: WidgetBgStyle = WidgetBgStyle.SOLID,
+    onSelectWidgetBgStyle: (WidgetBgStyle) -> Unit = {},
     onOpenPermissionGuide: () -> Unit = {},
     onOpenBatterySettings: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
@@ -646,6 +903,18 @@ internal fun SettingsPermissionsWidgetsPage(
             title = "桌面小组件与常驻通知"
         )
         AtelierSettingsGroupCard {
+            AtelierInlineSegmentedChoiceRow(
+                icon = Icons.Outlined.Layers,
+                title = "小组件背景风格",
+                subtitle = widgetBgStyle.subtitle,
+                options = WidgetBgStyle.entries.map { it to it.label },
+                selected = widgetBgStyle,
+                onSelect = onSelectWidgetBgStyle,
+                testTagPrefix = "settings_widget_bg_style"
+            )
+
+            AtelierSettingsHairlineDivider()
+
             MinimalSettingRow(
                 icon = Icons.Outlined.Widgets,
                 title = "桌面小组件添加 / 刷新",
@@ -663,6 +932,106 @@ internal fun SettingsPermissionsWidgetsPage(
                 onClick = onPushOngoingNotification,
                 testTag = "refresh_notification_bar_btn"
             )
+        }
+    }
+}
+
+@Composable
+private fun <T> AtelierInlineSegmentedChoiceRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    testTagPrefix: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = CampusShapeTokens.pill,
+            border = CampusDepth.hairlineBorder(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                options.forEachIndexed { idx, (value, label) ->
+                    val isSelected = value == selected
+                    Surface(
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                        shape = CampusShapeTokens.pill,
+                        border = if (isSelected) {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+                        } else {
+                            null
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(CampusShapeTokens.pill)
+                            .clickable { onSelect(value) }
+                            .testTag("${testTagPrefix}_$idx")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

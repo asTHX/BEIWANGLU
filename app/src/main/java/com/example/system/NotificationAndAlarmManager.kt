@@ -10,6 +10,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
@@ -53,6 +55,40 @@ object DDLNotificationHelper {
     private const val DIGEST_NOTIFICATION_ID = 1002
     private const val ONGOING_COMPLETE_REQ_CODE = 10011
     private const val ONGOING_FOCUS_REQ_CODE = 10012
+    const val BRAND_NOTIFICATION_COLOR: Int = 0xFFE59A00.toInt()
+
+    @Volatile
+    private var cachedAppLargeIcon: Bitmap? = null
+
+    fun getAppLargeIcon(context: Context): Bitmap? {
+        cachedAppLargeIcon?.takeIf { !it.isRecycled }?.let { return it }
+        return runCatching {
+            val res = context.applicationContext.resources
+            val targetSize = runCatching {
+                res.getDimensionPixelSize(android.R.dimen.notification_large_icon_width)
+            }.getOrDefault(128).coerceIn(96, 192)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeResource(res, R.drawable.ic_launcher_foreground_art, bounds)
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize >= targetSize * 2 &&
+                bounds.outHeight / sampleSize >= targetSize * 2
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeResource(res, R.drawable.ic_launcher_foreground_art, decodeOpts)
+                ?: return@runCatching null
+            val scaled = if (decoded.width != targetSize || decoded.height != targetSize) {
+                Bitmap.createScaledBitmap(decoded, targetSize, targetSize, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+            cachedAppLargeIcon = scaled
+            scaled
+        }.getOrNull()
+    }
 
     private val _bannerEvents = MutableSharedFlow<WeChatBannerMessage>(extraBufferCapacity = 8)
     val bannerEvents: SharedFlow<WeChatBannerMessage> = _bannerEvents.asSharedFlow()
@@ -189,7 +225,9 @@ object DDLNotificationHelper {
         )
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(R.drawable.ic_stat_campus_memo)
+            .setColor(BRAND_NOTIFICATION_COLOR)
+            .apply { getAppLargeIcon(context)?.let { setLargeIcon(it) } }
             .setContentTitle(titleText)
             .setContentText(subtitleText)
             .setShowWhen(false)
@@ -368,20 +406,29 @@ object DDLNotificationHelper {
             countdownLine
         }
 
+        val bypassesDnd = isExplicitAlarm || isSystemAlarmStage
+        val silentByDnd = !bypassesDnd && ReminderSchedulePolicy.isCurrentlyInDnd(context)
+
         val targetChannelId = if (isExplicitAlarm) CHANNEL_ALARM_ID else CHANNEL_WECHAT_POPUP_ID
         val builder = NotificationCompat.Builder(context, targetChannelId)
-            .setSmallIcon(
-                if (isExplicitAlarm || isSystemAlarmStage) android.R.drawable.ic_lock_idle_alarm
-                else android.R.drawable.ic_popup_reminder
-            )
+            .setSmallIcon(R.drawable.ic_stat_campus_memo)
+            .setColor(BRAND_NOTIFICATION_COLOR)
+            .apply { getAppLargeIcon(context)?.let { setLargeIcon(it) } }
             .setContentTitle(title)
             .setContentText(countdownLine)
             .setStyle(NotificationCompat.BigTextStyle().bigText(expandedBody))
-            .setPriority(if (isExplicitAlarm) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                when {
+                    isExplicitAlarm -> NotificationCompat.PRIORITY_MAX
+                    silentByDnd -> NotificationCompat.PRIORITY_DEFAULT
+                    else -> NotificationCompat.PRIORITY_HIGH
+                }
+            )
             .setCategory(if (isExplicitAlarm) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setOnlyAlertOnce(false)
+            .setDefaults(if (silentByDnd) 0 else NotificationCompat.DEFAULT_ALL)
+            .setSilent(silentByDnd)
+            .setOnlyAlertOnce(silentByDnd)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .addAction(
@@ -452,14 +499,19 @@ object DDLNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val silentByDnd = ReminderSchedulePolicy.isCurrentlyInDnd(context, nowMillis)
         val notification = NotificationCompat.Builder(context, CHANNEL_WECHAT_POPUP_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_campus_memo)
+            .setColor(BRAND_NOTIFICATION_COLOR)
+            .apply { getAppLargeIcon(context)?.let { setLargeIcon(it) } }
             .setContentTitle(digestTitle)
             .setContentText(collapsedBody)
             .setStyle(inboxStyle)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (silentByDnd) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(if (silentByDnd) 0 else NotificationCompat.DEFAULT_ALL)
+            .setSilent(silentByDnd)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
@@ -541,11 +593,27 @@ object MemoAlarmScheduler {
     /**
      * Computes the next upcoming daily auto-wake pulse timestamp:
      * - 00:05: midnight rollover for recurring tasks, ongoing notification bar & widget refresh
-     * - 07:30: morning ongoing notification bar restoration & daily morning digest push
+     * - User-configured morning digest slot (default 07:30)
+     * - User-configured evening review slot (default 20:30)
+     * - Optional extra slots (e.g. DND end time so deferred digests wake up right after quiet hours)
      */
-    fun computeNextDailyPulseMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+    fun computeNextDailyPulseMillis(
+        nowMillis: Long = System.currentTimeMillis(),
+        morningHour: Int = 7,
+        morningMinute: Int = 30,
+        eveningHour: Int = 20,
+        eveningMinute: Int = 30,
+        extraSlots: List<Pair<Int, Int>> = emptyList()
+    ): Long {
         val minTrigger = nowMillis + 60_000L
-        val slotHoursMinutes = listOf(0 to 5, 7 to 30, 20 to 30)
+        val slotHoursMinutes = buildList {
+            add(0 to 5)
+            add(morningHour.coerceIn(0, 23) to morningMinute.coerceIn(0, 59))
+            add(eveningHour.coerceIn(0, 23) to eveningMinute.coerceIn(0, 59))
+            extraSlots.forEach { (h, m) ->
+                add(h.coerceIn(0, 23) to m.coerceIn(0, 59))
+            }
+        }.distinct()
         val candidates = mutableListOf<Long>()
         for (dayOffset in 0..1) {
             for ((hour, minute) in slotHoursMinutes) {
@@ -566,15 +634,28 @@ object MemoAlarmScheduler {
     }
 
     /**
-     * Ensures the next daily auto-wake pulse alarm (00:05 / 07:30) is registered with AlarmManager
-     * so ongoing notifications, recurring rollovers, and morning digests recover automatically
-     * without requiring the user to manually open the app each day.
+     * Ensures the next daily auto-wake pulse alarm (00:05 + configured morning/evening digest slots)
+     * is registered with AlarmManager. Cancels any prior pending daily pulse before scheduling so
+     * updated user digest times take effect immediately.
      */
     fun scheduleNextDailyPulse(context: Context) {
         try {
             val appCtx = context.applicationContext
             val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val targetMillis = computeNextDailyPulseMillis()
+            val prefs = appCtx.getSharedPreferences(ReminderSchedulePolicy.THEME_PREFS_NAME, Context.MODE_PRIVATE)
+            val appPrefs = com.example.ui.settings.AppPreferencesState.load(prefs)
+            val extraSlots = if (appPrefs.dndEnabled) {
+                listOf(appPrefs.dndEndHour to appPrefs.dndEndMinute)
+            } else {
+                emptyList()
+            }
+            val targetMillis = computeNextDailyPulseMillis(
+                morningHour = appPrefs.morningDigestHour,
+                morningMinute = appPrefs.morningDigestMinute,
+                eveningHour = appPrefs.eveningDigestHour,
+                eveningMinute = appPrefs.eveningDigestMinute,
+                extraSlots = extraSlots
+            )
             val intent = Intent(appCtx, MemoAlarmReceiver::class.java).apply {
                 action = ACTION_DAILY_PULSE
             }
@@ -584,6 +665,7 @@ object MemoAlarmScheduler {
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            alarmManager.cancel(pendingIntent)
             setExactOrFallbackAlarm(alarmManager, targetMillis, pendingIntent)
         } catch (e: Exception) {
             Log.w("MemoAlarmScheduler", "Unable to schedule daily auto-wake pulse", e)

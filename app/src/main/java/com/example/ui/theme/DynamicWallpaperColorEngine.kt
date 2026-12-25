@@ -145,7 +145,8 @@ object DynamicWallpaperColorEngine {
         context: Context,
         snapshot: DynamicWallpaperPaletteSnapshot,
         darkTheme: Boolean,
-        fallbackPalette: CampusPalette
+        fallbackPalette: CampusPalette,
+        fallbackCustomSeedColor: Int = CampusPalette.DEFAULT_CUSTOM_SEED_COLOR
     ): ColorScheme {
         return when (snapshot.source) {
             DynamicColorSource.WALLPAPER_COLORS -> {
@@ -158,17 +159,17 @@ object DynamicWallpaperColorEngine {
                         darkTheme = darkTheme
                     )
                 } else {
-                    fallbackPalette.colorScheme(darkTheme)
+                    fallbackPalette.colorScheme(darkTheme, fallbackCustomSeedColor)
                 }
             }
             DynamicColorSource.SYSTEM_MONET -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 } else {
-                    fallbackPalette.colorScheme(darkTheme)
+                    fallbackPalette.colorScheme(darkTheme, fallbackCustomSeedColor)
                 }
             }
-            DynamicColorSource.UNAVAILABLE -> fallbackPalette.colorScheme(darkTheme)
+            DynamicColorSource.UNAVAILABLE -> fallbackPalette.colorScheme(darkTheme, fallbackCustomSeedColor)
         }
     }
 

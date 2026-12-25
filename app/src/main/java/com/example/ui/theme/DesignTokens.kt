@@ -194,7 +194,7 @@ object CampusMotion {
     @Composable
     fun <T> dockMorphSpring(): FiniteAnimationSpec<T> {
         val reduced = LocalReducedMotion.current
-        return if (reduced) snap() else spring(dampingRatio = 0.76f, stiffness = 580f)
+        return if (reduced) snap() else tween(durationMillis = Standard, easing = EaseOutCubic)
     }
 
     @Composable

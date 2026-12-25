@@ -534,7 +534,6 @@ fun AtelierFloatingDockBar(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 520.dp)
@@ -611,110 +610,135 @@ fun AtelierFloatingDockBar(
                                 )
                                 .testTag(tab.atelierTestTag())
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .animateContentSize(CampusMotion.dockMorphSpring())
-                                    .padding(
+                                val tabSizeSpec = tween<androidx.compose.ui.unit.IntSize>(
+                                    durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
+                                    easing = CampusMotion.EaseOutCubic
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(
                                         horizontal = if (isSelected) 16.dp else 12.dp,
                                         vertical = 11.dp
                                     )
-                            ) {
-                                Box(contentAlignment = Alignment.TopEnd) {
-                                    Icon(
-                                        imageVector = tab.atelierIcon(isSelected),
-                                        contentDescription = null,
-                                        tint = pillContentColor,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    if (tab == MainNavTab.POMODORO && !isSelected) {
-                                        PomodoroDockLiveDot(pomodoroViewModel = pomodoroViewModel)
-                                    }
-                                }
-
-                                AnimatedVisibility(
-                                    visible = isSelected,
-                                    enter = fadeIn(
-                                        tween(
-                                            durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
-                                            easing = CampusMotion.EaseOutCubic
-                                        )
-                                    ) + expandHorizontally(CampusMotion.dockMorphSpring()),
-                                    exit = fadeOut(
-                                        tween(
-                                            durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
-                                            easing = CampusMotion.EaseOutCubic
-                                        )
-                                    ) + shrinkHorizontally(CampusMotion.dockMorphSpring())
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = tab.atelierShortLabel(),
-                                            style = EmphasizedTypography.labelLarge,
-                                            color = pillContentColor,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
+                                    Box(contentAlignment = Alignment.TopEnd) {
+                                        Icon(
+                                            imageVector = tab.atelierIcon(isSelected),
+                                            contentDescription = null,
+                                            tint = pillContentColor,
+                                            modifier = Modifier.size(22.dp)
                                         )
+                                        if (tab == MainNavTab.POMODORO && !isSelected) {
+                                            PomodoroDockLiveDot(pomodoroViewModel = pomodoroViewModel)
+                                        }
+                                    }
+
+                                    AnimatedVisibility(
+                                        visible = isSelected,
+                                        enter = fadeIn(
+                                            tween(
+                                                durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
+                                                easing = CampusMotion.EaseOutCubic
+                                            )
+                                        ) + expandHorizontally(
+                                            animationSpec = tabSizeSpec,
+                                            expandFrom = Alignment.Start
+                                        ),
+                                        exit = fadeOut(
+                                            tween(
+                                                durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
+                                                easing = CampusMotion.EaseOutCubic
+                                            )
+                                        ) + shrinkHorizontally(
+                                            animationSpec = tabSizeSpec,
+                                            shrinkTowards = Alignment.Start
+                                        )
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = tab.atelierShortLabel(),
+                                                style = EmphasizedTypography.labelLarge,
+                                                color = pillContentColor,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
-                            }
                         }
                     }
                 }
             }
 
-            // Right Detached Thumb Quick-Add Button (springs in on HOME tab)
+            // Right Detached Thumb Quick-Add Button (glides smoothly in lockstep with dock width)
+            val fabSizeSpec = tween<androidx.compose.ui.unit.IntSize>(
+                durationMillis = CampusMotion.duration(ATELIER_TAB_TRANSITION_MS, reducedMotion),
+                easing = CampusMotion.EaseOutCubic
+            )
             AnimatedVisibility(
                 visible = currentTab == MainNavTab.HOME,
-                enter = scaleIn(
-                    animationSpec = CampusMotion.expressiveSpatial(),
-                    initialScale = 0.72f
-                ) + fadeIn(tween(CampusMotion.duration(150, reducedMotion))),
-                exit = scaleOut(
-                    animationSpec = tween(CampusMotion.duration(120, reducedMotion)),
-                    targetScale = 0.78f
-                ) + fadeOut(tween(CampusMotion.duration(100, reducedMotion)))
+                enter = expandHorizontally(
+                    animationSpec = fabSizeSpec,
+                    expandFrom = Alignment.Start
+                ) + fadeIn(
+                    tween(
+                        durationMillis = CampusMotion.duration(180, reducedMotion),
+                        easing = CampusMotion.EaseOutCubic
+                    )
+                ),
+                exit = shrinkHorizontally(
+                    animationSpec = fabSizeSpec,
+                    shrinkTowards = Alignment.Start
+                ) + fadeOut(
+                    tween(
+                        durationMillis = CampusMotion.duration(150, reducedMotion),
+                        easing = CampusMotion.EaseOutCubic
+                    )
+                )
             ) {
-                val fabInteractionSource = remember { MutableInteractionSource() }
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f)),
-                    shadowElevation = CampusDepth.floatingShadowElevation(),
-                    tonalElevation = 0.dp,
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                        .semantics {
-                            contentDescription = "新建备忘，长按打开 AI 助手"
-                        }
-                        .combinedClickable(
-                            interactionSource = fabInteractionSource,
-                            indication = LocalIndication.current,
-                            role = Role.Button,
-                            onClickLabel = "新建备忘",
-                            onLongClickLabel = "打开 AI 助手",
-                            onClick = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onNewMemo()
-                            },
-                            onLongClick = {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onOpenAiAssistant()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    val fabInteractionSource = remember { MutableInteractionSource() }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f)),
+                        shadowElevation = CampusDepth.floatingShadowElevation(),
+                        tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .semantics {
+                                contentDescription = "新建备忘，长按打开 AI 助手"
                             }
-                        )
-                        .testTag("add_memo_fab")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(26.dp)
-                        )
+                            .combinedClickable(
+                                interactionSource = fabInteractionSource,
+                                indication = LocalIndication.current,
+                                role = Role.Button,
+                                onClickLabel = "新建备忘",
+                                onLongClickLabel = "打开 AI 助手",
+                                onClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNewMemo()
+                                },
+                                onLongClick = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onOpenAiAssistant()
+                                }
+                            )
+                            .testTag("add_memo_fab")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
                     }
                 }
             }

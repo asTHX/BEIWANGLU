@@ -1,14 +1,15 @@
 package com.example.ui.theme
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,86 +29,84 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.ui.components.ChronoBadge
-import com.example.ui.components.atelierHorizonGlow
+import com.example.ui.components.AtelierBottomSheet
 
 /**
  * Chrono-Paper Atelier Theme & Paper Studio Bottom Sheet:
- * - Top live Mini Editorial Specimen Preview reflecting active palette / Material You / dark mode in real time.
- * - Android 12+ Material You Dynamic Color spotlight card with live 4-swatch preview.
- * - 2-column Paper-Ink Specimen Grid with crisp hairline rims and animated check seals.
+ * - Refined reusable [ThemeSpecimenPreviewCard] reflecting the active theme in real time.
+ * - Material You Dynamic Color spotlight card with crisp rimmed swatch dots.
+ * - 6 curated Paper-Ink static palettes + dedicated Custom Seed Color entry card.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PalettePickerBottomSheet(
     currentPalette: CampusPalette,
     isDarkMode: Boolean,
     useDynamicColor: Boolean = false,
+    customSeedColor: Int = CampusPalette.DEFAULT_CUSTOM_SEED_COLOR,
     onSelectPalette: (CampusPalette) -> Unit,
+    onApplyCustomSeedColor: (Int) -> Unit = {},
     onToggleDynamicColor: ((Boolean) -> Unit)? = null,
     onToggleDarkMode: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val paletteRows = CampusPalette.entries.chunked(2)
+    val staticPaletteRows = remember { CampusPalette.STATIC_PALETTES.chunked(2) }
     val spacing = LocalSpacing.current
     val supportsDynamicColor = DynamicWallpaperColorEngine.isSupported()
     val liveWallpaperSnapshot = rememberDynamicWallpaperSnapshot(enabled = supportsDynamicColor)
+    var showCustomSeedSheet by rememberSaveable { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    val activeScheme = MaterialTheme.colorScheme
+    val isDynamicActive = supportsDynamicColor && useDynamicColor
+    val isCustomActive = !isDynamicActive && currentPalette == CampusPalette.CUSTOM
+    val activeLabel = when {
+        isDynamicActive -> "Material You"
+        isCustomActive -> "自定义 · ${CustomSeedColorEngine.formatHex(customSeedColor)}"
+        else -> currentPalette.title
+    }
+    val useTertiaryHighlight = !isDynamicActive && currentPalette == CampusPalette.NOCTURNE_CARBON
+
+    AtelierBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = CampusShapeTokens.extraLargeTop,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 0.dp,
-        dragHandle = {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.outlineVariant)
-                )
-            }
-        }
+        bottomPadding = spacing.space300,
+        horizontalPadding = spacing.space250
     ) {
-        com.example.system.SyncDialogImmersiveSystemBars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = spacing.space250)
-                .padding(bottom = spacing.space300),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(spacing.lg)
         ) {
             // Header
@@ -132,10 +130,10 @@ fun PalettePickerBottomSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = if (supportsDynamicColor && useDynamicColor) {
-                            "当前生效：Material You 动态壁纸取色"
-                        } else {
-                            "当前生效：${currentPalette.title} · ${if (isDarkMode) "深色护眼" else "浅色纸感"}"
+                        text = when {
+                            isDynamicActive -> "当前生效：Material You 动态壁纸取色"
+                            isCustomActive -> "当前生效：自定义主色 ${CustomSeedColorEngine.formatHex(customSeedColor)} · ${if (isDarkMode) "深色护眼" else "浅色纸感"}"
+                            else -> "当前生效：${currentPalette.title} · ${if (isDarkMode) "深色护眼" else "浅色纸感"}"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -166,13 +164,21 @@ fun PalettePickerBottomSheet(
                 }
             }
 
-            // Live Mini Editorial Specimen Preview (reacts immediately to active theme)
-            LiveThemeSpecimenPreview(
-                activeLabel = if (supportsDynamicColor && useDynamicColor) "Material You" else currentPalette.title,
-                isDarkMode = isDarkMode
+            // Refined Real-Time Preview Card
+            ThemeSpecimenPreviewCard(
+                previewColorScheme = activeScheme,
+                paletteName = activeLabel,
+                accentDots = listOf(
+                    activeScheme.primary,
+                    activeScheme.secondary,
+                    activeScheme.tertiary,
+                    activeScheme.surfaceContainerHighest
+                ),
+                isDarkPreview = isDarkMode,
+                useTertiaryAccentHighlight = useTertiaryHighlight
             )
 
-            // Material You Dynamic Color Card (Android 12+)
+            // Material You Dynamic Color Card (Android 8.1+)
             if (supportsDynamicColor && onToggleDynamicColor != null) {
                 Surface(
                     shape = CampusShapeTokens.large,
@@ -267,9 +273,9 @@ fun PalettePickerBottomSheet(
                                                 .clip(CircleShape)
                                                 .background(swatch)
                                                 .border(
-                                                    0.6.dp,
-                                                    MaterialTheme.colorScheme.outlineVariant,
-                                                    CircleShape
+                                                    width = 0.5.dp,
+                                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                                                    shape = CircleShape
                                                 )
                                         )
                                     }
@@ -326,9 +332,9 @@ fun PalettePickerBottomSheet(
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(spacing.md),
-                modifier = Modifier.alpha(if (useDynamicColor && supportsDynamicColor) 0.72f else 1f)
+                modifier = Modifier.alpha(if (isDynamicActive) 0.72f else 1f)
             ) {
-                paletteRows.forEach { rowPalettes ->
+                staticPaletteRows.forEach { rowPalettes ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(spacing.md)
@@ -337,10 +343,8 @@ fun PalettePickerBottomSheet(
                             PaperPalettePreviewCard(
                                 palette = palette,
                                 isDarkMode = isDarkMode,
-                                isSelected = !useDynamicColor && palette == currentPalette,
-                                onClick = {
-                                    onSelectPalette(palette)
-                                },
+                                isSelected = !isDynamicActive && palette == currentPalette,
+                                onClick = { onSelectPalette(palette) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -349,31 +353,99 @@ fun PalettePickerBottomSheet(
                         }
                     }
                 }
+
+                // Dedicated Custom Seed Color Card below the 6 static cards
+                CustomSeedPaletteEntryCard(
+                    customSeedColor = customSeedColor,
+                    isDarkMode = isDarkMode,
+                    isSelected = isCustomActive,
+                    onClickSelect = { onSelectPalette(CampusPalette.CUSTOM) },
+                    onOpenCustomizer = { showCustomSeedSheet = true }
+                )
             }
         }
+    }
+
+    if (showCustomSeedSheet) {
+        CustomSeedColorBottomSheet(
+            initialSeedArgb = customSeedColor,
+            initialDarkPreview = isDarkMode,
+            onApply = { chosenArgb ->
+                onApplyCustomSeedColor(chosenArgb)
+                showCustomSeedSheet = false
+            },
+            onDismiss = { showCustomSeedSheet = false }
+        )
     }
 }
 
 /**
- * Live interactive preview card demonstrating how the currently active ColorScheme
- * renders typography, tabular numerals, accent pills, and paper surfaces.
+ * Refined reusable Real-Time Theme Specimen Preview Card:
+ * - Accepts external [previewColorScheme], [paletteName], and [accentDots] so it works both
+ *   for the live active studio and for isolated temporary previews in [CustomSeedColorBottomSheet].
+ * - Uses soft outer `outlineVariant` rim and borderless inner tonal card (eliminates box-in-box clutter).
+ * - Adds crisp 0.5.dp `onSurface.copy(alpha = 0.22f)` rims on all accent dots so dark dots stay legible.
+ * - Uses clean Chinese labels ("实时预览", "3 天后") with non-slashed tabular numerals (`tnum 1, zero 0`).
+ * - Highlights signature accent (e.g. vermilion seal on 极简墨韵) when [useTertiaryAccentHighlight] is true.
  */
 @Composable
-private fun LiveThemeSpecimenPreview(
-    activeLabel: String,
-    isDarkMode: Boolean
+fun ThemeSpecimenPreviewCard(
+    previewColorScheme: ColorScheme,
+    paletteName: String,
+    accentDots: List<Color>,
+    isDarkPreview: Boolean,
+    modifier: Modifier = Modifier,
+    useTertiaryAccentHighlight: Boolean = false,
+    trailingAction: (@Composable () -> Unit)? = null
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val outerBorderColor = previewColorScheme.outlineVariant.copy(
+        alpha = if (isDarkPreview) 0.62f else 0.54f
+    )
+    val innerCardColor = if (isDarkPreview) {
+        previewColorScheme.surfaceContainer
+    } else {
+        previewColorScheme.surfaceContainerLowest
+    }
+    val glowPrimary = previewColorScheme.primary
+    val glowTertiary = previewColorScheme.tertiary
+    val accentBadgeBg = if (useTertiaryAccentHighlight) {
+        previewColorScheme.tertiary
+    } else {
+        previewColorScheme.primary
+    }
+    val accentBadgeFg = if (useTertiaryAccentHighlight) {
+        previewColorScheme.onTertiary
+    } else {
+        previewColorScheme.onPrimary
+    }
+    val barGradient = if (useTertiaryAccentHighlight) {
+        listOf(previewColorScheme.tertiary, previewColorScheme.primary)
+    } else {
+        listOf(previewColorScheme.primary, previewColorScheme.tertiary)
+    }
+
     Surface(
         shape = CampusShapeTokens.large,
-        color = scheme.surface,
-        border = CampusDepth.hairlineBorder(emphasis = true),
-        modifier = Modifier.fillMaxWidth()
+        color = previewColorScheme.surface,
+        border = BorderStroke(1.dp, outerBorderColor),
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .atelierHorizonGlow(intensity = 0.85f)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                glowPrimary.copy(alpha = if (isDarkPreview) 0.14f else 0.08f),
+                                glowTertiary.copy(alpha = if (isDarkPreview) 0.05f else 0.03f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.18f, 0f),
+                            radius = size.width * 0.85f
+                        )
+                    )
+                }
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -384,48 +456,56 @@ private fun LiveThemeSpecimenPreview(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    listOf(
-                        scheme.primary,
-                        scheme.secondary,
-                        scheme.tertiary,
-                        scheme.surfaceContainerHighest
-                    ).forEach { swatch ->
+                    accentDots.forEach { swatch ->
                         Box(
                             modifier = Modifier
                                 .size(11.dp)
                                 .clip(CircleShape)
                                 .background(swatch)
-                                .border(0.5.dp, scheme.outlineVariant, CircleShape)
+                                .border(
+                                    width = 0.5.dp,
+                                    color = previewColorScheme.onSurface.copy(alpha = 0.22f),
+                                    shape = CircleShape
+                                )
                         )
                     }
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
-                        text = "$activeLabel · ${if (isDarkMode) "夜间" else "日间"}",
+                        text = "$paletteName · ${if (isDarkPreview) "夜间" else "日间"}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurfaceVariant
+                        color = previewColorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                ChronoBadge(
-                    text = "LIVE SPECIMEN",
-                    containerColor = scheme.primaryContainer,
-                    contentColor = scheme.onPrimaryContainer
-                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                if (trailingAction != null) {
+                    trailingAction()
+                } else {
+                    Text(
+                        text = "实时预览",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = previewColorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                    )
+                }
             }
 
-            // Mini Editorial DDL card specimen
+            // Inner Editorial DDL card specimen (pure tonal hierarchy, no harsh inner border)
             Surface(
                 shape = CampusShapeTokens.medium,
-                color = CampusDepth.editorialCardContainer(),
-                border = CampusDepth.hairlineBorder(),
+                color = innerCardColor,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -439,36 +519,201 @@ private fun LiveThemeSpecimenPreview(
                                 .width(3.5.dp)
                                 .height(30.dp)
                                 .clip(CircleShape)
-                                .background(Brush.verticalGradient(listOf(scheme.primary, scheme.tertiary)))
+                                .background(Brush.verticalGradient(barGradient))
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "高等数学 · 期末总复习纲要",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.onSurface,
+                                color = previewColorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "第 14 周 · 周五 23:59 截稿",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = scheme.onSurfaceVariant
+                                text = "第 14 周 · 周五 23:59 截止",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFeatureSettings = "tnum 1, zero 0"
+                                ),
+                                color = previewColorScheme.onSurfaceVariant
                             )
                         }
                     }
 
+                    Spacer(modifier = Modifier.width(8.dp))
+
                     Surface(
                         shape = CampusShapeTokens.pill,
-                        color = scheme.primary
+                        color = accentBadgeBg
                     ) {
                         Text(
-                            text = "03d",
+                            text = "3 天后",
                             style = ChronoTypography.telemetryPill,
-                            color = scheme.onPrimary,
+                            color = accentBadgeFg,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Custom Seed Color entry card placed cleanly beneath the 6 static paper-ink cards.
+ * - Tap selects CUSTOM immediately; long-press or tap the edit button opens [CustomSeedColorBottomSheet].
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CustomSeedPaletteEntryCard(
+    customSeedColor: Int,
+    isDarkMode: Boolean,
+    isSelected: Boolean,
+    onClickSelect: () -> Unit,
+    onOpenCustomizer: () -> Unit
+) {
+    val derivedScheme = remember(customSeedColor, isDarkMode) {
+        CustomSeedColorEngine.deriveColorScheme(Color(customSeedColor), isDarkMode)
+    }
+    val hexLabel = remember(customSeedColor) {
+        CustomSeedColorEngine.formatHex(customSeedColor)
+    }
+
+    Surface(
+        shape = CampusShapeTokens.large,
+        color = derivedScheme.surfaceContainerLow,
+        border = if (isSelected) {
+            BorderStroke(2.dp, derivedScheme.primary)
+        } else {
+            BorderStroke(1.dp, derivedScheme.outlineVariant.copy(alpha = 0.72f))
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CampusShapeTokens.large)
+            .combinedClickable(
+                onClick = {
+                    if (isSelected) {
+                        onOpenCustomizer()
+                    } else {
+                        onClickSelect()
+                    }
+                },
+                onLongClick = onOpenCustomizer
+            )
+            .testTag("dialog_palette_custom")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Seed color swatch emblem
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CampusShapeTokens.medium)
+                    .background(derivedScheme.primaryContainer)
+                    .border(
+                        width = 0.5.dp,
+                        color = derivedScheme.onSurface.copy(alpha = 0.16f),
+                        shape = CampusShapeTokens.medium
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Colorize,
+                    contentDescription = null,
+                    tint = derivedScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "自定义主色",
+                        style = EmphasizedTypography.titleSmall,
+                        color = derivedScheme.onSurface
+                    )
+                    if (isSelected) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(derivedScheme.primary)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "已选中自定义主色",
+                                tint = derivedScheme.onPrimary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = if (isSelected) {
+                        "当前主色 $hexLabel · 点击或长按调整配色"
+                    } else {
+                        "挑选 1 个主色，自动生成整套深浅配色"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = derivedScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(top = 1.dp)
+                ) {
+                    listOf(
+                        Color(customSeedColor),
+                        derivedScheme.primary,
+                        derivedScheme.secondary,
+                        derivedScheme.tertiary
+                    ).forEach { dotColor ->
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                                .border(
+                                    width = 0.5.dp,
+                                    color = derivedScheme.onSurface.copy(alpha = 0.22f),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text(
+                        text = hexLabel,
+                        style = ChronoTypography.eyebrowCode,
+                        color = derivedScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onOpenCustomizer,
+                modifier = Modifier.testTag("custom_palette_edit_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Edit,
+                    contentDescription = "编辑自定义主色",
+                    tint = derivedScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -486,6 +731,7 @@ private fun PaperPalettePreviewCard(
     val accentColor = previewScheme.primary
     val secondaryColor = previewScheme.secondary
     val tertiaryColor = previewScheme.tertiary
+    val isNocturne = palette == CampusPalette.NOCTURNE_CARBON
 
     OutlinedCard(
         onClick = onClick,
@@ -529,7 +775,10 @@ private fun PaperPalettePreviewCard(
                                 .height(26.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    Brush.verticalGradient(listOf(accentColor, secondaryColor))
+                                    Brush.verticalGradient(
+                                        if (isNocturne) listOf(tertiaryColor, accentColor)
+                                        else listOf(accentColor, secondaryColor)
+                                    )
                                 )
                         )
                         Column(
@@ -547,24 +796,19 @@ private fun PaperPalettePreviewCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(accentColor)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(secondaryColor)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(tertiaryColor)
-                                )
+                                listOf(accentColor, secondaryColor, tertiaryColor).forEach { dot ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(dot)
+                                            .border(
+                                                width = 0.5.dp,
+                                                color = previewScheme.onSurface.copy(alpha = 0.22f),
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth(0.42f)

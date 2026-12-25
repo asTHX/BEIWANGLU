@@ -29,6 +29,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -122,10 +123,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -298,8 +302,14 @@ class MainActivity : ComponentActivity() {
                 enforceImmersiveSystemBars(window, effectiveImmersiveEnabled(), ::effectiveImmersiveEnabled)
             }
 
-            // Keep desktop widget synchronized whenever system dark mode changes while following system theme
-            LaunchedEffect(isDarkMode, currentPalette, appPrefs.useDynamicColor) {
+            // Keep desktop widget synchronized whenever theme mode, palette, dynamic color, custom seed, or bg style changes
+            LaunchedEffect(
+                isDarkMode,
+                currentPalette,
+                appPrefs.useDynamicColor,
+                appPrefs.customSeedColor,
+                appPrefs.widgetBgStyle
+            ) {
                 DDLAppWidgetProvider.requestWidgetUpdate(this@MainActivity)
             }
 
@@ -314,7 +324,8 @@ class MainActivity : ComponentActivity() {
                 MyApplicationTheme(
                     darkTheme = isDarkMode,
                     palette = currentPalette,
-                    dynamicColor = appPrefs.useDynamicColor
+                    dynamicColor = appPrefs.useDynamicColor,
+                    customSeedColor = appPrefs.customSeedColor
                 ) {
                     AppRoot(
                         isDarkMode = isDarkMode,
@@ -510,7 +521,12 @@ fun AuthenticatedCampusDDLApp(
                 }.getOrNull()
                 val localStore = LocalMemoStore(app)
                 val recurringLedger = TodayRecurringCompletionLedger.getInstance(app)
-                MemoViewModel(MemoRepository(db, localStore), currentUserId, recurringLedger)
+                MemoViewModel(
+                    repository = MemoRepository(db, localStore),
+                    currentUserId = currentUserId,
+                    recurringLedger = recurringLedger,
+                    initialStatusFilter = appPreferences.defaultHomeStatusFilter.filter
+                )
             }
         }
     )
@@ -1020,6 +1036,9 @@ fun AuthenticatedCampusDDLApp(
                     defaultReminderOffsetMinutes = appPreferences.defaultReminderOffsetMinutes,
                     defaultReminderMode = appPreferences.defaultReminderMode,
                     defaultShowInCountdown = appPreferences.defaultShowInCountdown,
+                    defaultDueHour = appPreferences.defaultDueHour,
+                    defaultDueMinute = appPreferences.defaultDueMinute,
+                    defaultCategory = appPreferences.defaultCategory,
                     openNoticeExtractInitially = openEditorWithNlp,
                     availableCategories = categories,
                     onAddCustomCategory = viewModel::addCustomCategory,
@@ -1059,6 +1078,7 @@ fun AuthenticatedCampusDDLApp(
             if (showSettingsSheet) {
                 SettingsMenuSheet(
                     allMemos = allMemos,
+                    categories = categories,
                     preferences = appPreferences,
                     currentAcademicWeekBadge = currentAcademicWeekBadge,
                     onUpdatePreferences = { updated ->
@@ -1074,6 +1094,13 @@ fun AuthenticatedCampusDDLApp(
                     onExportBackupJson = viewModel::exportBackupJson,
                     onImportBackupJson = { rawJson ->
                         viewModel.importBackupJson(context, rawJson)
+                        val reloadedPrefs = AppPreferencesState.load(
+                            context.getSharedPreferences("campus_ddl_theme_prefs", Context.MODE_PRIVATE)
+                        )
+                        if (reloadedPrefs != appPreferences) {
+                            onUpdateAppPreferences(reloadedPrefs)
+                            com.example.system.MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                        }
                     },
                     onClearCompletedMemos = { completedList ->
                         viewModel.clearCompletedMemos(context, completedList)
@@ -1102,14 +1129,24 @@ fun AuthenticatedCampusDDLApp(
                     viewModel.createAiMemoGateway(context)
                 }
                 val aiExecutionDefaults = remember(
+                    appPreferences.defaultCategory,
                     appPreferences.defaultReminderOffsetMinutes,
                     appPreferences.defaultReminderMode,
-                    appPreferences.defaultShowInCountdown
+                    appPreferences.defaultShowInCountdown,
+                    appPreferences.defaultDueHour,
+                    appPreferences.defaultDueMinute,
+                    categories
                 ) {
                     AiExecutionDefaults(
+                        defaultCategory = com.example.system.ReminderSchedulePolicy.resolveDefaultCategory(
+                            savedCategory = appPreferences.defaultCategory,
+                            availableCategories = categories
+                        ),
                         defaultReminderOffsetMinutes = appPreferences.defaultReminderOffsetMinutes,
                         defaultReminderMode = appPreferences.defaultReminderMode,
-                        defaultShowInCountdown = appPreferences.defaultShowInCountdown
+                        defaultShowInCountdown = appPreferences.defaultShowInCountdown,
+                        defaultDueHour = appPreferences.defaultDueHour,
+                        defaultDueMinute = appPreferences.defaultDueMinute
                     )
                 }
                 AiAssistantBottomSheet(
@@ -1167,7 +1204,17 @@ fun AuthenticatedCampusDDLApp(
                     currentPalette = currentPalette,
                     isDarkMode = isDarkMode,
                     useDynamicColor = appPreferences.useDynamicColor,
+                    customSeedColor = appPreferences.customSeedColor,
                     onSelectPalette = onSelectPalette,
+                    onApplyCustomSeedColor = { seedArgb ->
+                        onUpdateAppPreferences(
+                            appPreferences.copy(
+                                selectedPaletteId = CampusPalette.CUSTOM.id,
+                                customSeedColor = seedArgb,
+                                useDynamicColor = false
+                            )
+                        )
+                    },
                     onToggleDynamicColor = { enabled ->
                         onUpdateAppPreferences(appPreferences.copy(useDynamicColor = enabled))
                     },
@@ -1341,21 +1388,21 @@ private fun WeChatStyleMessagePopupBanner(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 border = CampusDepth.hairlineBorder(
                     highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                 ),
                 modifier = Modifier.size(42.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.ChatBubble,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                Image(
+                    painter = painterResource(id = R.drawable.ic_launcher_foreground_art),
+                    contentDescription = stringResource(id = R.string.app_name),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(2.dp)
+                )
             }
 
             Column(

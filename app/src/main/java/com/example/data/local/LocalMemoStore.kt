@@ -8,6 +8,7 @@ import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
 import com.example.data.model.PresetCategories
 import com.example.system.MemoTimeEngine
+import com.example.ui.theme.CustomSeedColorEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -364,6 +365,15 @@ class LocalMemoStore(context: Context) {
             )
         }
         root.put("focusSessions", focusArray)
+        runCatching {
+            val themePrefs = appContext.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+            val appPrefs = com.example.ui.settings.AppPreferencesState.load(themePrefs)
+            if (themePrefs.contains("custom_seed_color")) {
+                val seedArgb = themePrefs.getInt("custom_seed_color", CustomSeedColorEngine.DEFAULT_SEED_ARGB)
+                root.put("custom_seed_color", CustomSeedColorEngine.formatHex(seedArgb))
+            }
+            root.put("preferences", com.example.ui.settings.AppPreferencesState.toPreferencesJson(appPrefs))
+        }
         return root.toString(2)
     }
 
@@ -425,6 +435,39 @@ class LocalMemoStore(context: Context) {
                         distractionCount = obj.optInt("distractionCount", 0).coerceAtLeast(0)
                     )
                 )
+            }
+            // Optional theme custom_seed_color & Round 7 customization preferences
+            // (safely ignored if absent in legacy backups or malformed)
+            runCatching {
+                val themePrefs = appContext.getSharedPreferences(THEME_PREFS_NAME, Context.MODE_PRIVATE)
+                var currentPrefs = com.example.ui.settings.AppPreferencesState.load(themePrefs)
+                var changed = false
+
+                if (root.has("custom_seed_color") && !root.isNull("custom_seed_color")) {
+                    val rawVal = root.opt("custom_seed_color")
+                    val parsedArgb = when (rawVal) {
+                        is String -> CustomSeedColorEngine.parseHexOrNull(rawVal)
+                        is Number -> (0xFF shl 24) or (rawVal.toInt() and 0xFFFFFF)
+                        else -> null
+                    }
+                    if (parsedArgb != null) {
+                        currentPrefs = currentPrefs.copy(customSeedColor = parsedArgb)
+                        changed = true
+                    }
+                }
+
+                val prefsObj = root.optJSONObject("preferences")
+                if (prefsObj != null) {
+                    currentPrefs = com.example.ui.settings.AppPreferencesState.mergeFromPreferencesJson(
+                        current = currentPrefs,
+                        obj = prefsObj
+                    )
+                    changed = true
+                }
+
+                if (changed) {
+                    com.example.ui.settings.AppPreferencesState.save(themePrefs, currentPrefs)
+                }
             }
         }
 
@@ -651,6 +694,7 @@ class LocalMemoStore(context: Context) {
     companion object {
         const val LOCAL_USER_ID = "local_campus_student"
         private const val PREFS_NAME = "campus_ddl_local_store_v1"
+        private const val THEME_PREFS_NAME = "campus_ddl_theme_prefs"
         private const val KEY_CATEGORIES_INITIALIZED = "categories_initialized_v2"
         private const val KEY_ROOM_MIGRATED_V1 = "migrated_to_room_v1"
         private const val KEY_MEMOS_JSON = "memos_json"

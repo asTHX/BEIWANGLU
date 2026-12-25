@@ -1,7 +1,11 @@
 package com.example.ui.assistant
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,9 +37,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ContentPasteSearch
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Tune
@@ -67,7 +73,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -199,6 +207,10 @@ fun AiAssistantBottomSheet(
                 onClose = onDismiss
             )
 
+            Spacer(modifier = Modifier.height(6.dp))
+
+            AiModeStatusCaption(mode = uiState.mode)
+
             Spacer(modifier = Modifier.height(10.dp))
 
             // 2. Main Content Body
@@ -210,6 +222,7 @@ fun AiAssistantBottomSheet(
                 when {
                     !aiConfig.isConfigured -> {
                         AiUnconfiguredEmptyState(
+                            mode = uiState.mode,
                             onOpenConfig = { showConfigSheet = true },
                             onOpenOfflineStageBreakdown = {
                                 onDismiss()
@@ -341,33 +354,37 @@ private fun AiAssistantTopHeader(
     onClose: () -> Unit
 ) {
     val reducedMotion = LocalReducedMotion.current
+    val hapticFeedback = LocalHapticFeedback.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Dual-segment mode capsule: "行动" | "对话"
+        // High-contrast dual-segment mode capsule: "行动" | "对话"
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = CampusDepth.hairlineBorder(),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+            ),
             tonalElevation = 0.dp
         ) {
             Row(
                 modifier = Modifier.padding(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val segments = listOf(
-                    AiAssistantMode.QUICK_ACTION to "行动",
-                    AiAssistantMode.PLAN_QA to "对话"
+                    Triple(AiAssistantMode.QUICK_ACTION, "行动", Icons.Outlined.Bolt),
+                    Triple(AiAssistantMode.PLAN_QA, "对话", Icons.Outlined.Forum)
                 )
-                segments.forEach { (segmentMode, label) ->
+                segments.forEach { (segmentMode, label, icon) ->
                     val isSelected = mode == segmentMode
                     val animSpec = tween<Color>(CampusMotion.duration(180, reducedMotion))
                     val pillBg by animateColorAsState(
                         targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
+                            MaterialTheme.colorScheme.primary
                         } else {
                             Color.Transparent
                         },
@@ -376,7 +393,7 @@ private fun AiAssistantTopHeader(
                     )
                     val pillInk by animateColorAsState(
                         targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -386,9 +403,10 @@ private fun AiAssistantTopHeader(
                     Surface(
                         shape = CircleShape,
                         color = pillBg,
+                        shadowElevation = if (isSelected) 2.dp else 0.dp,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .widthIn(min = 68.dp)
+                            .widthIn(min = 84.dp)
                             .clip(CircleShape)
                             .semantics {
                                 selected = isSelected
@@ -396,14 +414,27 @@ private fun AiAssistantTopHeader(
                             }
                             .clickable(
                                 role = Role.Tab,
-                                onClick = { onSelectMode(segmentMode) }
+                                onClick = {
+                                    if (!isSelected) {
+                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    onSelectMode(segmentMode)
+                                }
                             )
                             .testTag("ai_mode_pill_${segmentMode.name.lowercase()}")
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = pillInk,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = label,
                                 style = if (isSelected) {
@@ -456,11 +487,66 @@ private fun AiAssistantTopHeader(
 }
 
 @Composable
+private fun AiModeStatusCaption(
+    mode: AiAssistantMode
+) {
+    val reducedMotion = LocalReducedMotion.current
+    AnimatedContent(
+        targetState = mode,
+        transitionSpec = {
+            fadeIn(tween(CampusMotion.duration(160, reducedMotion))) togetherWith
+                fadeOut(tween(CampusMotion.duration(120, reducedMotion)))
+        },
+        label = "ai_mode_status_caption"
+    ) { currentMode ->
+        val badgeText = if (currentMode == AiAssistantMode.QUICK_ACTION) "行动模式" else "对话模式"
+        val description = if (currentMode == AiAssistantMode.QUICK_ACTION) {
+            "一句话速记待办、改时间、标完成或开专注"
+        } else {
+            "结合近期日程与专注统计做排期分析和复盘"
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun AiUnconfiguredEmptyState(
+    mode: AiAssistantMode,
     onOpenConfig: () -> Unit,
     onOpenOfflineStageBreakdown: () -> Unit,
     onOpenOfflineNoticeExtract: () -> Unit
 ) {
+    val modeHint = if (mode == AiAssistantMode.QUICK_ACTION) {
+        "当前处于「行动」模式：配置后可一句话提取群通知、批量改期、标完成或一键开启专注。"
+    } else {
+        "当前处于「对话」模式：配置后可结合近期日程与近 7 天专注记录做排期规划与复习建议。"
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -490,7 +576,11 @@ private fun AiUnconfiguredEmptyState(
                         .background(MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
+                        imageVector = if (mode == AiAssistantMode.QUICK_ACTION) {
+                            Icons.Outlined.Bolt
+                        } else {
+                            Icons.Outlined.Forum
+                        },
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(24.dp)
@@ -504,7 +594,7 @@ private fun AiUnconfiguredEmptyState(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "支持 DeepSeek、通义千问、Kimi 及任意 OpenAI 兼容接口；密钥仅保存在本地设备。",
+                    text = "$modeHint 密钥仅保存在本地设备。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center

@@ -34,22 +34,24 @@ fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     palette: CampusPalette = CampusPalette.WARM_PAPER,
     dynamicColor: Boolean = false,
+    customSeedColor: Int = CampusPalette.DEFAULT_CUSTOM_SEED_COLOR,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
     val dynamicSnapshot = rememberDynamicWallpaperSnapshot(enabled = dynamicColor)
 
-    val targetScheme = remember(dynamicColor, darkTheme, palette, dynamicSnapshot) {
+    val targetScheme = remember(dynamicColor, darkTheme, palette, customSeedColor, dynamicSnapshot) {
         if (dynamicColor && DynamicWallpaperColorEngine.isSupported()) {
             DynamicWallpaperColorEngine.resolveColorScheme(
                 context = context,
                 snapshot = dynamicSnapshot,
                 darkTheme = darkTheme,
-                fallbackPalette = palette
+                fallbackPalette = palette,
+                fallbackCustomSeedColor = customSeedColor
             )
         } else {
-            palette.colorScheme(darkTheme)
+            palette.colorScheme(darkTheme = darkTheme, customSeedColorArgb = customSeedColor)
         }
     }
 

@@ -171,7 +171,8 @@ data class HomeDerivedState(
 class MemoViewModel(
     private val repository: MemoRepository,
     private val currentUserId: String,
-    private val recurringLedger: TodayRecurringCompletionLedger? = null
+    private val recurringLedger: TodayRecurringCompletionLedger? = null,
+    initialStatusFilter: TaskStatusFilter = TaskStatusFilter.ALL
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -180,7 +181,7 @@ class MemoViewModel(
     private val _selectedCategory = MutableStateFlow("全部")
     val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
 
-    private val _statusFilter = MutableStateFlow(TaskStatusFilter.ALL)
+    private val _statusFilter = MutableStateFlow(initialStatusFilter)
     val statusFilter: StateFlow<TaskStatusFilter> = _statusFilter.asStateFlow()
 
     private val _calendarViewMode = MutableStateFlow(CalendarViewMode.MONTH)

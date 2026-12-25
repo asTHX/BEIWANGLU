@@ -47,6 +47,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -150,12 +152,14 @@ fun extractMilestoneGroups(memos: List<MemoItem>): List<MilestoneProjectGroup> {
 @Composable
 fun MilestoneGroupProgressSection(
     groups: List<MilestoneProjectGroup>,
+    collapseByDefault: Boolean = false,
     onToggleStageComplete: (MemoItem) -> Unit,
     onStageClick: (MemoItem) -> Unit
 ) {
     if (groups.isEmpty()) return
     val haptic = LocalHapticFeedback.current
     val reducedMotion = LocalReducedMotion.current
+    var sectionExpanded by rememberSaveable(collapseByDefault) { mutableStateOf(!collapseByDefault) }
     val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
 
     Surface(
@@ -170,16 +174,25 @@ fun MilestoneGroupProgressSection(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(if (sectionExpanded) 12.dp else 0.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        sectionExpanded = !sectionExpanded
+                    }
+                    .testTag("milestone_groups_toggle_header"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         shape = CircleShape,
@@ -211,8 +224,32 @@ fun MilestoneGroupProgressSection(
                         )
                     }
                 }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (!sectionExpanded) {
+                        Text(
+                            text = "展开",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = if (sectionExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (sectionExpanded) "收起阶段计划" else "展开阶段计划",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
+            AnimatedVisibility(
+                visible = sectionExpanded,
+                enter = CampusMotion.panelExpandEnter(reducedMotion),
+                exit = CampusMotion.panelShrinkExit(reducedMotion)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             groups.forEachIndexed { idx, group ->
                 if (idx > 0) {
                     HorizontalDivider(
@@ -397,6 +434,8 @@ fun MilestoneGroupProgressSection(
                             }
                         }
                     }
+                }
+            }
                 }
             }
         }

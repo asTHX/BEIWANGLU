@@ -332,7 +332,7 @@ fun DeadlineCountdownWallSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "UPCOMING QUEUE · 后续截稿队列",
+                            text = "后续截止队列",
                             style = ChronoTypography.eyebrowCode,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -394,7 +394,7 @@ private fun rememberDeadlineReadout(
         if (effDeadline <= 0L) {
             DeadlineReadout(
                 primaryNumber = "--",
-                unitLabel = "未设截稿日",
+                unitLabel = "未设截止日",
                 statusBadge = "待排期",
                 academicWeekCode = "灵活",
                 exactTimeLabel = "点击卡片补充截止时间",

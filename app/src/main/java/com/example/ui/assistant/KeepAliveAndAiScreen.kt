@@ -116,7 +116,7 @@ private enum class ActiveToolboxModal {
 
 /**
  * 「学途工具箱」— Chrono-Paper Atelier Editorial Bento Hub
- * 收纳：截稿倒数日墙（实时头牌聚光卡）、智能阶段任务拆解、拖延破冰选一个、高频任务模板库
+ * 收纳：截止倒数日墙（实时头牌聚光卡）、智能阶段任务拆解、拖延破冰选一个、高频任务模板库
  */
 @Composable
 fun KeepAliveAndAiScreen(
@@ -446,7 +446,7 @@ private fun DdlWallSpotlightBentoCard(
         when {
             remainingMs == null -> "空档"
             remainingMs < 0L -> if (abs(remainingMs) >= dayMs) "天已逾期" else "小时逾期"
-            remainingMs >= dayMs -> "天截稿"
+            remainingMs >= dayMs -> "天截止"
             else -> "小时冲刺"
         }
     }
@@ -506,7 +506,7 @@ private fun DdlWallSpotlightBentoCard(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "截稿看板",
+                            text = "截止看板",
                             style = ChronoTypography.eyebrowCode,
                             color = accentColor
                         )
@@ -537,7 +537,7 @@ private fun DdlWallSpotlightBentoCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
-                        text = if (topMemo != null) "最近截稿焦点" else "当前暂无重点 DDL",
+                        text = if (topMemo != null) "最近截止焦点" else "当前暂无重点 DDL",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -158,6 +158,9 @@ fun RichTextMemoEditorSheet(
     defaultReminderOffsetMinutes: Int = 5,
     defaultReminderMode: String = "NOTIFICATION",
     defaultShowInCountdown: Boolean = true,
+    defaultDueHour: Int = 23,
+    defaultDueMinute: Int = 59,
+    defaultCategory: String = "",
     openNoticeExtractInitially: Boolean = false,
     availableCategories: List<CategoryTag>,
     onAddCustomCategory: (String, String) -> Unit = { _, _ -> },
@@ -189,7 +192,13 @@ fun RichTextMemoEditorSheet(
     val reducedMotion = LocalReducedMotion.current
 
     val now = remember { System.currentTimeMillis() }
-    val (defaultStartMillis, defaultEndMillis) = remember(initialMemo?.id, initialDefaultDeadlineMillis, useExactInitialTime) {
+    val (defaultStartMillis, defaultEndMillis) = remember(
+        initialMemo?.id,
+        initialDefaultDeadlineMillis,
+        useExactInitialTime,
+        defaultDueHour,
+        defaultDueMinute
+    ) {
         if (initialMemo != null) {
             val rawEnd = if (initialMemo.deadlineMillis > 0L) initialMemo.deadlineMillis else now + 3600_000L
             val rawStart = if (initialMemo.startTimeMillis > 0L) initialMemo.startTimeMillis else (rawEnd - 3600_000L).coerceAtLeast(0L)
@@ -212,31 +221,44 @@ fun RichTextMemoEditorSheet(
             cal.add(Calendar.HOUR_OF_DAY, 1)
             val end = cal.timeInMillis
             Pair(start, end)
-        } else {
-            val isCalendarMode = initialDefaultDeadlineMillis > 0L
-            val isTargetToday = isCalendarMode && MemoViewModel.isSameDay(initialDefaultDeadlineMillis, now)
-            if (!isCalendarMode || isTargetToday) {
-                val start = now
-                val nextHourCal = Calendar.getInstance().apply {
-                    timeInMillis = now
-                    add(Calendar.HOUR_OF_DAY, 1)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                Pair(start, nextHourCal.timeInMillis)
+        } else if (initialDefaultDeadlineMillis > 0L) {
+            // Calendar date override (external date selected)
+            val isTargetToday = MemoViewModel.isSameDay(initialDefaultDeadlineMillis, now)
+            if (isTargetToday) {
+                val end = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoDueMillis(
+                    nowMillis = now,
+                    defaultHour = defaultDueHour,
+                    defaultMinute = defaultDueMinute
+                )
+                val start = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoStartMillis(
+                    nowMillis = now,
+                    dueMillis = end
+                )
+                Pair(start, end)
             } else {
                 val cal = Calendar.getInstance().apply {
                     timeInMillis = initialDefaultDeadlineMillis
-                    set(Calendar.HOUR_OF_DAY, 8)
-                    set(Calendar.MINUTE, 0)
+                    set(Calendar.HOUR_OF_DAY, defaultDueHour.coerceIn(0, 23))
+                    set(Calendar.MINUTE, defaultDueMinute.coerceIn(0, 59))
                     set(Calendar.SECOND, 0)
                     set(Calendar.MILLISECOND, 0)
                 }
-                val start = cal.timeInMillis
-                cal.add(Calendar.HOUR_OF_DAY, 1)
-                Pair(start, cal.timeInMillis)
+                val end = cal.timeInMillis
+                val start = (end - 3600_000L).coerceAtLeast(MemoTimeEngine.normalizeToStartOfDay(end))
+                Pair(start, end)
             }
+        } else {
+            // Standard new memo creation without external override: use user's configured default due time
+            val end = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoDueMillis(
+                nowMillis = now,
+                defaultHour = defaultDueHour,
+                defaultMinute = defaultDueMinute
+            )
+            val start = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoStartMillis(
+                nowMillis = now,
+                dueMillis = end
+            )
+            Pair(start, end)
         }
     }
 
@@ -270,8 +292,14 @@ fun RichTextMemoEditorSheet(
     var activeHighlight by remember { mutableStateOf(false) }
     var fullscreenImageIndex by remember { mutableStateOf<Int?>(null) }
 
-    var selectedCategory by rememberSaveable(initialMemo?.id) {
-        mutableStateOf(initialMemo?.category ?: availableCategories.firstOrNull()?.name ?: "个人")
+    var selectedCategory by rememberSaveable(initialMemo?.id, defaultCategory) {
+        mutableStateOf(
+            initialMemo?.category
+                ?: com.example.system.ReminderSchedulePolicy.resolveDefaultCategory(
+                    savedCategory = defaultCategory,
+                    availableCategories = availableCategories
+                )
+        )
     }
     var isAllDay by rememberSaveable(initialMemo?.id) { mutableStateOf(initialMemo?.isAllDay ?: false) }
     var hasDeadline by rememberSaveable(initialMemo?.id) {
@@ -748,7 +776,7 @@ fun RichTextMemoEditorSheet(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "DRAFT · 备忘手稿",
+                                    text = "备忘详情",
                                     style = ChronoTypography.eyebrowCode,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -1175,7 +1203,7 @@ fun RichTextMemoEditorSheet(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "显示在首页截稿雷达",
+                                            text = "显示在首页重点倒计时",
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.Medium,
                                             modifier = Modifier.weight(1f)

@@ -144,5 +144,93 @@ class ExampleRobolectricTest {
     assertTrue("Expected time prefix first, got: $line", line.startsWith("今天 20:30 · "))
     assertTrue("Expected long title truncation, got: $line", line.endsWith("…"))
   }
+
+  @Test
+  fun appPreferencesState_prefsAndJsonRoundTrip_andLegacyMalformedTolerance() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("test_round7_prefs", Context.MODE_PRIVATE)
+    prefs.edit().clear().commit()
+
+    val custom = com.example.ui.settings.AppPreferencesState(
+      defaultDueHour = 18,
+      defaultDueMinute = 30,
+      defaultCategory = "课程作业",
+      showHomeRadarCard = false,
+      collapseHomeMilestonesByDefault = true,
+      defaultHomeStatusFilter = com.example.ui.settings.HomeStatusFilterDefault.PENDING,
+      confirmBeforeComplete = false,
+      morningDigestHour = 8,
+      morningDigestMinute = 15,
+      eveningDigestHour = 21,
+      eveningDigestMinute = 45,
+      dndEnabled = true,
+      dndStartHour = 22,
+      dndStartMinute = 30,
+      dndEndHour = 6,
+      dndEndMinute = 45,
+      widgetBgStyle = com.example.ui.settings.WidgetBgStyle.TRANSLUCENT
+    )
+    com.example.ui.settings.AppPreferencesState.save(prefs, custom)
+    val loadedFromPrefs = com.example.ui.settings.AppPreferencesState.load(prefs)
+    assertEquals(18, loadedFromPrefs.defaultDueHour)
+    assertEquals(30, loadedFromPrefs.defaultDueMinute)
+    assertEquals("课程作业", loadedFromPrefs.defaultCategory)
+    assertEquals(false, loadedFromPrefs.showHomeRadarCard)
+    assertEquals(true, loadedFromPrefs.collapseHomeMilestonesByDefault)
+    assertEquals(com.example.ui.settings.HomeStatusFilterDefault.PENDING, loadedFromPrefs.defaultHomeStatusFilter)
+    assertEquals(false, loadedFromPrefs.confirmBeforeComplete)
+    assertEquals(8, loadedFromPrefs.morningDigestHour)
+    assertEquals(15, loadedFromPrefs.morningDigestMinute)
+    assertEquals(21, loadedFromPrefs.eveningDigestHour)
+    assertEquals(45, loadedFromPrefs.eveningDigestMinute)
+    assertEquals(true, loadedFromPrefs.dndEnabled)
+    assertEquals(22, loadedFromPrefs.dndStartHour)
+    assertEquals(30, loadedFromPrefs.dndStartMinute)
+    assertEquals(6, loadedFromPrefs.dndEndHour)
+    assertEquals(45, loadedFromPrefs.dndEndMinute)
+    assertEquals(com.example.ui.settings.WidgetBgStyle.TRANSLUCENT, loadedFromPrefs.widgetBgStyle)
+
+    val json = com.example.ui.settings.AppPreferencesState.toPreferencesJson(custom)
+    val restored = com.example.ui.settings.AppPreferencesState.mergeFromPreferencesJson(
+      current = com.example.ui.settings.AppPreferencesState(),
+      obj = json
+    )
+    assertEquals(18, restored.defaultDueHour)
+    assertEquals("课程作业", restored.defaultCategory)
+    assertEquals(false, restored.showHomeRadarCard)
+    assertEquals(com.example.ui.settings.WidgetBgStyle.TRANSLUCENT, restored.widgetBgStyle)
+
+    val malformed = org.json.JSONObject().apply {
+      put("default_due_hour", "not_a_number")
+      put("show_home_radar_card", "invalid_bool")
+      put("widget_bg_style", "UNKNOWN_STYLE")
+    }
+    val baseline = com.example.ui.settings.AppPreferencesState()
+    val safeMerged = com.example.ui.settings.AppPreferencesState.mergeFromPreferencesJson(baseline, malformed)
+    assertEquals(baseline.defaultDueHour, safeMerged.defaultDueHour)
+    assertEquals(baseline.showHomeRadarCard, safeMerged.showHomeRadarCard)
+    assertEquals(baseline.widgetBgStyle, safeMerged.widgetBgStyle)
+  }
+
+  @Test
+  fun widgetThemeRenderer_switchesCardAlphaBetweenSolidAndTranslucent() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = context.getSharedPreferences("campus_ddl_theme_prefs", Context.MODE_PRIVATE)
+    com.example.ui.settings.AppPreferencesState.save(
+      prefs,
+      com.example.ui.settings.AppPreferencesState(widgetBgStyle = com.example.ui.settings.WidgetBgStyle.SOLID)
+    )
+    val solidAlpha = (com.example.widget.WidgetThemeRenderer.resolvePalette(context).cardFillArgb ushr 24) and 0xFF
+
+    com.example.ui.settings.AppPreferencesState.save(
+      prefs,
+      com.example.ui.settings.AppPreferencesState(widgetBgStyle = com.example.ui.settings.WidgetBgStyle.TRANSLUCENT)
+    )
+    val translucentAlpha = (com.example.widget.WidgetThemeRenderer.resolvePalette(context).cardFillArgb ushr 24) and 0xFF
+
+    assertTrue("Solid alpha ($solidAlpha) should be >= 245 (~96%)", solidAlpha >= 245)
+    assertTrue("Translucent alpha ($translucentAlpha) should be in 215..228 (~85-89%)", translucentAlpha in 215..228)
+    assertTrue("Solid alpha should exceed translucent alpha", solidAlpha > translucentAlpha)
+  }
 }
 

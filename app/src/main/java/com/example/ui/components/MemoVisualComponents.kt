@@ -669,7 +669,7 @@ private fun PresetAcademicDiagram(
     val title = when (presetKey) {
         "board_algorithm" -> "算法与红黑树板书推导"
         "board_calculus" -> "高等数学微积分推导板书"
-        else -> "章节知识结构手稿"
+        else -> "章节知识结构笔记"
     }
     val subtitle = when (presetKey) {
         "board_algorithm" -> "O(V + E log V) · 树节点平衡旋转"
