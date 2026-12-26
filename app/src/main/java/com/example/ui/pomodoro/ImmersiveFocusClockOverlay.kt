@@ -712,33 +712,6 @@ fun ImmersiveFocusClockOverlay(
                                 .background(targetPalette.accentInk.copy(alpha = 0.72f))
                         )
                     }
-
-                    if (!wideLayout) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            for (i in 0 until engineState.cyclesPerLongBreak) {
-                                val completed = i < engineState.cycleCompletedCount
-                                val active = !engineState.isBreakActive &&
-                                    i == engineState.cycleCompletedCount.coerceIn(0, (engineState.cyclesPerLongBreak - 1).coerceAtLeast(0)) &&
-                                    engineState.cycleCompletedCount < engineState.cyclesPerLongBreak
-                                Box(
-                                    modifier = Modifier
-                                        .height(5.dp)
-                                        .width(if (active) 18.dp else 5.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                completed -> targetPalette.accentInk.copy(alpha = 0.55f)
-                                                active -> animatedDigitInk.copy(alpha = 0.34f)
-                                                else -> animatedDigitInk.copy(alpha = 0.12f)
-                                            }
-                                        )
-                                )
-                            }
-                        }
-                    }
                 }
 
                 if (!wideLayout) {

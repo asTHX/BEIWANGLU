@@ -1265,7 +1265,7 @@ class MemoViewModel(
                     val obj = array.optJSONObject(i) ?: continue
                     val rawTitle = obj.optString("title", "任务 ${i + 1}").trim()
                         .replace(Regex("^阶段[0-9一二三四五六七八九十]+[：:\\s]*"), "")
-                    val formattedTitle = "阶段${i + 1}：$rawTitle"
+                    val formattedTitle = "阶段 ${i + 1}：$rawTitle"
 
                     val rawContentAny = obj.opt("content")
                     val formattedContent = when (rawContentAny) {
@@ -1444,7 +1444,7 @@ class MemoViewModel(
                 val titlePrefix = if (hasPrefix) "$coursePrefix · " else ""
                 subtasks.add(
                     SuggestedSubtask(
-                        title = "阶段${idx + 1}：${titlePrefix}${moduleName}",
+                        title = "阶段 ${idx + 1}：${titlePrefix}${moduleName}",
                         content = "完成「$moduleName」核心知识点梳理、配套习题/代码实现与重点复盘（倒推进度 ${(ratio * 100).toInt()}%）。",
                         category = chapterCategory,
                         daysFromNow = dayOffset,
@@ -1457,7 +1457,7 @@ class MemoViewModel(
                 val titlePrefix = if (hasPrefix) "$coursePrefix · " else ""
                 subtasks.add(
                     SuggestedSubtask(
-                        title = "阶段${modules.size + 1}：${titlePrefix}综合总复盘与终稿定稿",
+                        title = "阶段 ${modules.size + 1}：${titlePrefix}综合总复盘与终稿定稿",
                         content = "串联全部 ${modules.size} 个模块查漏补缺，完成全真模拟/联调验证并提前归档提交（预留缓冲期）。",
                         category = chapterCategory,
                         daysFromNow = safeTotalDays,
@@ -1540,7 +1540,7 @@ class MemoViewModel(
         val rawTasks = specs.mapIndexed { idx, spec ->
             val dayOffset = kotlin.math.round(safeTotalDays * spec.ratio).toInt().coerceIn(1, safeTotalDays)
             SuggestedSubtask(
-                title = "阶段${idx + 1}：$cleanGoal · ${spec.titleSuffix}",
+                title = "阶段 ${idx + 1}：$cleanGoal · ${spec.titleSuffix}",
                 content = spec.detail,
                 category = effectiveCategory,
                 daysFromNow = dayOffset,

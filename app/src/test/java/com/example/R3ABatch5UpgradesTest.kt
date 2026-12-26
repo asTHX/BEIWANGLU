@@ -7,6 +7,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.MemoItem
 import com.example.system.AiProviderPreset
 import com.example.system.CustomAiClient
+import com.example.system.MemoAlarmReceiver
+import com.example.system.MemoTimeEngine
 import com.example.system.ai.AiAssistantRepository
 import com.example.ui.assistant.buildAiMarkdownAnnotatedString
 import com.example.ui.assistant.findMentionedLocalMemos
@@ -276,5 +278,70 @@ class R3ABatch5UpgradesTest {
         // High-contrast ink on containers
         assertTrue(NocturneCarbonDarkScheme.onPrimaryContainer.luminance() > 0.75f)
         assertTrue(NocturneCarbonLightScheme.onPrimaryContainer.luminance() < 0.05f)
+    }
+
+    @Test
+    fun recurringNotificationComplete_preventsDoubleAdvanceAndRecordsTodayLedger() {
+        val occurrenceCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 26, 23, 50, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val occurrenceDeadlineMs = occurrenceCal.timeInMillis
+
+        val tomorrowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 27, 23, 50, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val expectedTomorrowMs = tomorrowCal.timeInMillis
+
+        val markCompleteNowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 26, 23, 51, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val markCompleteNowMs = markCompleteNowCal.timeInMillis
+
+        // Case A: ACTION_MEMO_ALARM at 23:50 already auto-rolled Room to 12.27 23:50
+        val alreadyRolledMemo = MemoItem(
+            id = "notif_recur_r3",
+            title = "Notif_Recur_R3",
+            deadlineMillis = expectedTomorrowMs,
+            repeatRule = "每天",
+            isCompleted = false
+        )
+        val resAlreadyRolled = MemoAlarmReceiver.resolveRecurringNotificationCompletion(
+            targetMemo = alreadyRolledMemo,
+            occurrenceDeadlineMillis = occurrenceDeadlineMs,
+            nowMillis = markCompleteNowMs
+        )
+        assertTrue(resAlreadyRolled.wasAlreadyRolled)
+        assertTrue(resAlreadyRolled.shouldRecordTodayLedger)
+        assertEquals(expectedTomorrowMs, resAlreadyRolled.updatedMemo.deadlineMillis)
+
+        // Case B: User taps "标为完成" before alarm fires (23:45) while Room still holds 12.26 23:50
+        val earlyNowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 26, 23, 45, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val unrolledMemo = alreadyRolledMemo.copy(deadlineMillis = occurrenceDeadlineMs)
+        val resUnrolled = MemoAlarmReceiver.resolveRecurringNotificationCompletion(
+            targetMemo = unrolledMemo,
+            occurrenceDeadlineMillis = occurrenceDeadlineMs,
+            nowMillis = earlyNowCal.timeInMillis
+        )
+        assertFalse(resUnrolled.wasAlreadyRolled)
+        assertTrue(resUnrolled.shouldRecordTodayLedger)
+        assertEquals(expectedTomorrowMs, resUnrolled.updatedMemo.deadlineMillis)
+    }
+
+    @Test
+    fun aiReplySanitization_translatesEnglishPriorityEnumsToChinese() {
+        val raw = "建议优先推进这项 high 优先级任务，以及 priority: urgent 的实验报告（medium）"
+        val cleaned = AiAssistantRepository.sanitizeAiReplyText(raw)
+        assertFalse(cleaned.contains("high", ignoreCase = true))
+        assertFalse(cleaned.contains("urgent", ignoreCase = true))
+        assertFalse(cleaned.contains("medium", ignoreCase = true))
+        assertTrue(cleaned.contains("高优先级"))
+        assertTrue(cleaned.contains("紧急优先级"))
+        assertTrue(cleaned.contains("中优先级"))
     }
 }

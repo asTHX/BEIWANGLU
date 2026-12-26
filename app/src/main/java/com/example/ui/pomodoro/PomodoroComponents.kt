@@ -62,10 +62,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -293,42 +292,30 @@ internal fun PomodoroDialRing(
     )
 
     val tabVisible = LocalTabVisible.current
-    val animateWaves = state.isRunning && !reducedMotion && tabVisible
-    val breathingAuraState = if (animateWaves) {
-        rememberInfiniteTransition(label = "dial_breathing").animateFloat(
-            initialValue = 0.06f,
-            targetValue = 0.16f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2400),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "dial_aura_alpha"
-        )
+    val animateBreathing = state.isRunning && !reducedMotion && tabVisible
+    val breathingTransition = if (animateBreathing) {
+        rememberInfiniteTransition(label = "dial_gpu_breathing")
     } else {
-        remember { mutableFloatStateOf(0.07f) }
+        null
     }
-    val waveAmplitudeFactor by animateFloatAsState(
-        targetValue = if (animateWaves) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
+    val breathingScaleState = breathingTransition?.animateFloat(
+        initialValue = 1.00f,
+        targetValue = 1.035f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "pomodoro_wave_amplitude"
-    )
-    val wavePhaseState = if (animateWaves) {
-        rememberInfiniteTransition(label = "dial_wave_phase").animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * Math.PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "dial_wave_phase_value"
-        )
-    } else {
-        remember { mutableFloatStateOf(0f) }
-    }
-    val wavePath = remember { Path() }
+        label = "dial_breathing_scale"
+    ) ?: remember { mutableFloatStateOf(1.00f) }
+    val breathingAlphaState = breathingTransition?.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.22f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dial_breathing_alpha"
+    ) ?: remember { mutableFloatStateOf(0f) }
 
     val canEditDuration = state.timerMode == PomodoroTimerMode.COUNTDOWN &&
         !state.currentPhase.isBreak &&
@@ -354,6 +341,30 @@ internal fun PomodoroDialRing(
         contentAlignment = Alignment.Center,
         modifier = modifier.size(258.dp)
     ) {
+        // Pure GPU-accelerated outer breathing halo (graphicsLayer only -> zero Canvas redraw, zero Path rebuild)
+        if (animateBreathing) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = breathingScaleState.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = breathingAlphaState.value
+                    }
+            ) {
+                val haloWidth = 24.dp.toPx()
+                val mainRadius = (size.minDimension - haloWidth) / 2f
+                val centerPt = Offset(size.width / 2f, size.height / 2f)
+                drawCircle(
+                    color = ringPrimaryColor,
+                    radius = mainRadius + 8.dp.toPx(),
+                    center = centerPt,
+                    style = Stroke(width = 3.dp.toPx())
+                )
+            }
+        }
+
         Canvas(modifier = Modifier.fillMaxSize()) {
             val outerStrokeWidth = 10.dp.toPx()
             val haloWidth = 24.dp.toPx()
@@ -363,19 +374,19 @@ internal fun PomodoroDialRing(
             val topLeft = Offset(centerPt.x - mainRadius, centerPt.y - mainRadius)
             val arcSize = Size(arcDiameter, arcDiameter)
 
-            // 1. Subtle radial breathing aura behind dial face (read inside DrawScope -> zero recomposition)
-            val breathingAura = breathingAuraState.value
+            // 1. Static soft radial aura behind dial face (zero per-frame redraws)
+            val staticAuraAlpha = if (state.isRunning) 0.11f else 0.06f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        ringPrimaryColor.copy(alpha = breathingAura * 1.15f),
-                        ringPrimaryColor.copy(alpha = breathingAura * 0.30f),
+                        ringPrimaryColor.copy(alpha = staticAuraAlpha),
+                        ringPrimaryColor.copy(alpha = staticAuraAlpha * 0.25f),
                         Color.Transparent
                     ),
                     center = centerPt,
-                    radius = size.minDimension * 0.54f
+                    radius = size.minDimension * 0.52f
                 ),
-                radius = size.minDimension * 0.54f,
+                radius = size.minDimension * 0.52f,
                 center = centerPt
             )
 
@@ -438,91 +449,32 @@ internal fun PomodoroDialRing(
                 style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
             )
 
-            // 5. Active progress sweep arc (M3E wavy path while running, crisp static arc while paused)
+            // 5. Clean smooth progress sweep arc (zero wavy Path rebuild, crisp StrokeCap.Round)
             val sweepAngle = 360f * animatedProgress
             if (sweepAngle > 0.5f) {
-                val waveAmpPx = 2.4.dp.toPx() * waveAmplitudeFactor
                 val activeBrush = Brush.sweepGradient(
                     colors = listOf(ringPrimaryColor, ringSecondaryColor, ringPrimaryColor),
                     center = centerPt
                 )
-
-                if (waveAmpPx > 0.15f && sweepAngle > 2f) {
-                    wavePath.reset()
-                    val phase = wavePhaseState.value
-                    val steps = (sweepAngle * 1.1f).toInt().coerceIn(24, 360)
-                    val waveCycles = 18.0
-                    for (i in 0..steps) {
-                        val frac = i.toFloat() / steps.toFloat()
-                        val deg = -90.0 + sweepAngle * frac
-                        val rad = Math.toRadians(deg)
-                        val endTaper = minOf(frac * 12f, (1f - frac) * 12f, 1f)
-                        val offsetR = (sin(rad * waveCycles - phase) * waveAmpPx * endTaper).toFloat()
-                        val r = mainRadius + offsetR
-                        val x = centerPt.x + (r * cos(rad)).toFloat()
-                        val y = centerPt.y + (r * sin(rad)).toFloat()
-                        if (i == 0) {
-                            wavePath.moveTo(x, y)
-                        } else {
-                            wavePath.lineTo(x, y)
-                        }
-                    }
-                    // Soft wide ambient halo behind the wavy progress arc
-                    drawPath(
-                        path = wavePath,
-                        color = ringPrimaryColor.copy(alpha = 0.22f),
-                        style = Stroke(
-                            width = outerStrokeWidth * 2.15f,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                    drawPath(
-                        path = wavePath,
-                        brush = activeBrush,
-                        style = Stroke(
-                            width = outerStrokeWidth,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-                } else {
-                    // Soft wide ambient halo behind the progress arc
-                    drawArc(
-                        color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.24f else 0.14f),
-                        startAngle = -90f,
-                        sweepAngle = sweepAngle,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = outerStrokeWidth * 2.15f, cap = StrokeCap.Round)
-                    )
-
-                    drawArc(
-                        brush = activeBrush,
-                        startAngle = -90f,
-                        sweepAngle = sweepAngle,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
-                    )
-                }
-
-                val angleRad = Math.toRadians((-90f + sweepAngle).toDouble())
-                val headOrbitRadius = (mainRadius - 4.dp.toPx()).coerceAtLeast(0f)
-                val headCenter = Offset(
-                    x = centerPt.x + (headOrbitRadius * cos(angleRad)).toFloat(),
-                    y = centerPt.y + (headOrbitRadius * sin(angleRad)).toFloat()
+                drawArc(
+                    brush = activeBrush,
+                    startAngle = -90f,
+                    sweepAngle = sweepAngle,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
                 )
-                drawCircle(
-                    color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.38f else 0.24f),
-                    radius = 7.dp.toPx(),
-                    center = headCenter
+
+                // Endpoint dot strictly centered on the smooth arc centerline (radius == mainRadius)
+                val angleRad = Math.toRadians((-90f + sweepAngle).toDouble())
+                val headCenter = Offset(
+                    x = centerPt.x + (mainRadius * cos(angleRad)).toFloat(),
+                    y = centerPt.y + (mainRadius * sin(angleRad)).toFloat()
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = 2.8.dp.toPx(),
+                    radius = 2.6.dp.toPx(),
                     center = headCenter
                 )
             }

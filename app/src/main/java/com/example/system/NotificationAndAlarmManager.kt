@@ -250,6 +250,7 @@ object DDLNotificationHelper {
                 putExtra("memo_id", topMemo.id)
                 putExtra("memo_title", topMemo.title)
                 putExtra("notification_id", -1)
+                putExtra("occurrence_deadline_millis", topMemo.deadlineMillis)
             }
             val markCompletePendingIntent = PendingIntent.getBroadcast(
                 context,
@@ -391,6 +392,7 @@ object DDLNotificationHelper {
             putExtra("memo_id", memoId)
             putExtra("memo_title", title)
             putExtra("notification_id", notificationId)
+            putExtra("occurrence_deadline_millis", deadlineMillis)
         }
         val markCompletePendingIntent = PendingIntent.getBroadcast(
             context,
@@ -1249,12 +1251,52 @@ object MemoAlarmScheduler {
 
     fun formatDateTime(millis: Long): String {
         if (millis <= 0L) return "未设置"
-        val sdf = SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA)
+        val sdf = SimpleDateFormat("MM 月 dd 日 HH:mm", Locale.CHINA)
         return sdf.format(Date(millis))
     }
 }
 
+internal data class RecurringCompletionResolution(
+    val updatedMemo: MemoItem,
+    val wasAlreadyRolled: Boolean,
+    val shouldRecordTodayLedger: Boolean
+)
+
 class MemoAlarmReceiver : BroadcastReceiver() {
+    companion object {
+        /**
+         * Resolves a notification/widget "Mark Complete" click for a recurring memo without
+         * double-advancing when [ACTION_MEMO_ALARM] or the daily pulse already auto-rolled the
+         * memo to the next cycle, while ensuring today's completion ledger still increments +1.
+         */
+        internal fun resolveRecurringNotificationCompletion(
+            targetMemo: MemoItem,
+            occurrenceDeadlineMillis: Long,
+            nowMillis: Long
+        ): RecurringCompletionResolution {
+            val currentDeadline = MemoTimeEngine.effectiveDeadlineMillis(targetMemo)
+            val wasAlreadyRolled = occurrenceDeadlineMillis > 0L && currentDeadline > occurrenceDeadlineMillis
+            val occurrenceWasToday = occurrenceDeadlineMillis > 0L &&
+                MemoTimeEngine.normalizeToStartOfDay(occurrenceDeadlineMillis) ==
+                MemoTimeEngine.normalizeToStartOfDay(nowMillis)
+            val shouldRecordToday = occurrenceWasToday || MemoTimeEngine.isMemoOnDay(targetMemo, nowMillis)
+            val updatedMemo = if (wasAlreadyRolled) {
+                targetMemo
+            } else {
+                val anchorMillis = if (occurrenceDeadlineMillis > 0L) {
+                    maxOf(nowMillis, occurrenceDeadlineMillis)
+                } else {
+                    nowMillis
+                }
+                MemoTimeEngine.advanceMemoToNextCycle(targetMemo, anchorMillis)
+            }
+            return RecurringCompletionResolution(
+                updatedMemo = updatedMemo,
+                wasAlreadyRolled = wasAlreadyRolled,
+                shouldRecordTodayLedger = shouldRecordToday
+            )
+        }
+    }
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
 
@@ -1364,6 +1406,7 @@ class MemoAlarmReceiver : BroadcastReceiver() {
                 val memoId = intent.getStringExtra("memo_id") ?: return
                 val title = intent.getStringExtra("memo_title") ?: "备忘事项"
                 val notificationId = intent.getIntExtra("notification_id", -1)
+                val occurrenceDeadlineMillis = intent.getLongExtra("occurrence_deadline_millis", 0L)
                 val pendingResult = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
@@ -1376,10 +1419,16 @@ class MemoAlarmReceiver : BroadcastReceiver() {
                         val now = System.currentTimeMillis()
 
                         if (targetMemo != null && !targetMemo.isCompleted && MemoTimeEngine.isRecurring(targetMemo)) {
-                            val wasOnToday = MemoTimeEngine.isMemoOnDay(targetMemo, now)
-                            val rolledMemo = MemoTimeEngine.advanceMemoToNextCycle(targetMemo, now)
-                            LocalMemoStore.updateMemoDirect(context, rolledMemo)
-                            if (wasOnToday) {
+                            val resolution = resolveRecurringNotificationCompletion(
+                                targetMemo = targetMemo,
+                                occurrenceDeadlineMillis = occurrenceDeadlineMillis,
+                                nowMillis = now
+                            )
+                            val rolledMemo = resolution.updatedMemo
+                            if (!resolution.wasAlreadyRolled) {
+                                LocalMemoStore.updateMemoDirect(context, rolledMemo)
+                            }
+                            if (resolution.shouldRecordTodayLedger) {
                                 com.example.data.local.TodayRecurringCompletionLedger.recordCompletedDirect(
                                     context = context,
                                     memoId = targetMemo.id,

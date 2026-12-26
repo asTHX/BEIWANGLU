@@ -333,7 +333,12 @@ object PomodoroTimerEngine {
     }
 
     fun setTimerMode(context: Context, mode: PomodoroTimerMode) {
-        if (_state.value.timerMode == mode) return
+        val current = _state.value
+        if (current.timerMode == mode) return
+        if (current.isSessionActive) {
+            _events.tryEmit("请先结束或放弃当前计时后再切换模式")
+            return
+        }
         val appContext = context.applicationContext
         stopInternal(appContext, stopService = true)
         strictBackgroundedAtElapsedMs = 0L

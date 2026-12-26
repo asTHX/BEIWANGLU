@@ -36,7 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.AlarmOn
-import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.EnergySavingsLeaf
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Button
@@ -385,7 +385,7 @@ fun CorePermissionGuideDialog(
                         // 卡片 3：省电白名单
                         PermissionGuideStepCard(
                             stepNumber = "03",
-                            icon = Icons.Outlined.BatteryChargingFull,
+                            icon = Icons.Outlined.EnergySavingsLeaf,
                             title = "省电白名单",
                             subtitle = "防止息屏清理后台，保障提醒与白噪音稳定运行",
                             isGranted = batteryUnrestricted,

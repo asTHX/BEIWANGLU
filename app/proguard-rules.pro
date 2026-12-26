@@ -28,3 +28,8 @@
 -keep class * extends android.content.BroadcastReceiver { *; }
 -keep class * extends android.app.Service { *; }
 -keep class * extends androidx.work.ListenableWorker { *; }
+
+# Jetpack Credential Manager + Google Sign-In (prevent R8 from stripping Play Services provider reflection)
+-keep class androidx.credentials.playservices.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class com.google.android.gms.common.GoogleApiAvailability { *; }

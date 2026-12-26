@@ -662,7 +662,7 @@ object MemoTimeEngine {
         if (activeMemo.isAllDay) {
             val dayPrefix = formatSmartDayLabel(startMs.takeIf { it > 0L } ?: endMs, nowMillis)
             val scheduleStr = if (startMs > 0L && !isSameDay(startMs, endMs)) {
-                val mdFmt = SimpleDateFormat("MM月dd日", Locale.CHINA)
+                val mdFmt = SimpleDateFormat("MM 月 dd 日", Locale.CHINA)
                 "${mdFmt.format(Date(startMs))}-${mdFmt.format(Date(endMs))} 全天"
             } else {
                 "$dayPrefix 全天"
@@ -700,7 +700,7 @@ object MemoTimeEngine {
             val dayLabel = formatSmartDayLabel(startMs, nowMillis)
             "$dayLabel ${timeFmt.format(Date(startMs))}-${timeFmt.format(Date(endMs))}"
         } else if (hasDistinctRange) {
-            val mdTimeFmt = SimpleDateFormat("MM月dd日 HH:mm", Locale.CHINA)
+            val mdTimeFmt = SimpleDateFormat("MM 月 dd 日 HH:mm", Locale.CHINA)
             "${mdTimeFmt.format(Date(startMs))} 至 ${mdTimeFmt.format(Date(endMs))}"
         } else {
             val dayLabel = formatSmartDayLabel(endMs, nowMillis)
@@ -1234,7 +1234,7 @@ object MemoTimeEngine {
             1L -> "明天"
             2L -> "后天"
             -1L -> "昨天"
-            else -> SimpleDateFormat("MM月dd日", Locale.CHINA).format(Date(targetMillis))
+            else -> SimpleDateFormat("MM 月 dd 日", Locale.CHINA).format(Date(targetMillis))
         }
     }
 

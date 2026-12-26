@@ -862,10 +862,13 @@ fun AuthenticatedCampusDDLApp(
                 onUpdateAppPreferences(appPreferences.copy(hasSeenFabAiHint = true))
             }
         }
+        val hasActiveSnackbar = memoSnackbarHostState.currentSnackbarData != null ||
+            pomodoroSnackbarHostState.currentSnackbarData != null
         val showFabTooltip = widthClass.isCompact &&
             currentTab == MainNavTab.HOME &&
             allMemos.isNotEmpty() &&
             !appPreferences.hasSeenFabAiHint &&
+            !hasActiveSnackbar &&
             !isFocusImmersiveChromeHidden &&
             !showFabQuickTools &&
             !isEditorOpen &&
@@ -962,17 +965,17 @@ fun AuthenticatedCampusDDLApp(
                                 }
                             },
                             snackbarHost = {
+                                val snackbarBottomPadding = when {
+                                    currentTab == MainNavTab.POMODORO && isFocusImmersiveChromeHidden -> 92.dp
+                                    currentTab == MainNavTab.POMODORO -> 78.dp
+                                    widthClass.isCompact && !isFocusImmersiveChromeHidden -> 12.dp
+                                    else -> 16.dp
+                                }
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(
-                                            bottom = if (widthClass.isCompact && !isFocusImmersiveChromeHidden) {
-                                                12.dp
-                                            } else {
-                                                16.dp
-                                            }
-                                        )
+                                        .padding(bottom = snackbarBottomPadding)
                                 ) {
                                     AtelierSnackbarHost(hostState = pomodoroSnackbarHostState)
                                     AtelierSnackbarHost(hostState = memoSnackbarHostState)

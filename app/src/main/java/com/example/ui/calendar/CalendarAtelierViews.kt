@@ -1168,13 +1168,13 @@ private fun WeekCalendarPage(
                                             Spacer(modifier = Modifier.width(8.dp))
                                             Surface(
                                                 color = categoryFill.copy(alpha = 0.72f),
-                                                shape = CampusShapeTokens.extraSmall
+                                                shape = CircleShape
                                             ) {
                                                 Text(
                                                     text = MemoTimeEngine.formatCalendarSlotTime(task, dayMs),
                                                     style = ChronoTypography.eyebrowCode,
                                                     color = categoryInk,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                 )
                                             }
                                     }

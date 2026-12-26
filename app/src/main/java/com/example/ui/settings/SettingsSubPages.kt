@@ -33,8 +33,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.AlarmOn
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.EnergySavingsLeaf
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -867,7 +867,7 @@ internal fun SettingsPermissionsWidgetsPage(
             }
             item {
                 MinimalSettingStatusRow(
-                    icon = Icons.Outlined.BatteryChargingFull,
+                    icon = Icons.Outlined.EnergySavingsLeaf,
                     title = "省电白名单",
                     subtitle = "避免息屏清理导致定时提醒延迟",
                     isGranted = isBatteryUnrestricted,

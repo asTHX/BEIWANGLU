@@ -76,8 +76,8 @@ object CampusAcademicHelper {
             timeInMillis = mondayMillis
             add(Calendar.DAY_OF_YEAR, 6)
         }
-        val monStr = "${monCal.get(Calendar.MONTH) + 1}月${monCal.get(Calendar.DAY_OF_MONTH)}日"
-        val sunStr = "${sunCal.get(Calendar.MONTH) + 1}月${sunCal.get(Calendar.DAY_OF_MONTH)}日"
+        val monStr = "${monCal.get(Calendar.MONTH) + 1} 月 ${monCal.get(Calendar.DAY_OF_MONTH)} 日"
+        val sunStr = "${sunCal.get(Calendar.MONTH) + 1} 月 ${sunCal.get(Calendar.DAY_OF_MONTH)} 日"
         return "第 ${weekNum} 周（${monStr} 周一 ～ ${sunStr} 周日）"
     }
 
@@ -86,7 +86,7 @@ object CampusAcademicHelper {
         val dayOfWeekIdx = (cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
         val month = cal.get(Calendar.MONTH) + 1
         val day = cal.get(Calendar.DAY_OF_MONTH)
-        return "${WEEKDAY_NAMES[dayOfWeekIdx]} · ${month}月${day}日"
+        return "${WEEKDAY_NAMES[dayOfWeekIdx]} · ${month} 月 ${day} 日"
     }
 
     fun formatShortWeekTag(context: Context, targetMillis: Long): String {
@@ -94,7 +94,7 @@ object CampusAcademicHelper {
         val weekNum = getAcademicWeekNumber(context, targetMillis)
         val cal = Calendar.getInstance().apply { timeInMillis = targetMillis }
         val dayOfWeekIdx = (cal.get(Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)
-        return "第${weekNum}周${WEEKDAY_NAMES[dayOfWeekIdx]}"
+        return "第 ${weekNum} 周 · ${WEEKDAY_NAMES[dayOfWeekIdx]}"
     }
 
     private fun normalizeToMondayStart(millis: Long): Long {
@@ -334,7 +334,7 @@ object CampusAcademicHelper {
                 baseDateCal.timeInMillis =
                     weekOneMonday + ((weekNum - 1).toLong() * 7L + dayOffset) * 24L * 3600_000L
                 hasExplicitDate = true
-                matchedDateLabel = "第${weekNum}周周${ if (dayChar == "天" || dayChar == "七") "日" else dayChar }"
+                matchedDateLabel = "第 ${weekNum} 周 · 周${ if (dayChar == "天" || dayChar == "七") "日" else dayChar }"
             } else if (cnMonthDayMatcher.find()) {
                 val yearStr = cnMonthDayMatcher.group(1)
                 val month = parseChineseOrArabicInt(cnMonthDayMatcher.group(2)) ?: (nowCal.get(Calendar.MONTH) + 1)

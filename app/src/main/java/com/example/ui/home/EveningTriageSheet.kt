@@ -576,13 +576,55 @@ internal fun EveningTriageSheet(
                             }
 
                             if (memo.plainContent.isNotBlank()) {
-                                Text(
-                                    text = memo.plainContent.trim(),
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                val parsedPreview = remember(memo.plainContent) {
+                                    parseMemoBodyPreviewLines(memo.plainContent, maxLines = 3)
+                                }
+                                if (parsedPreview != null && parsedPreview.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        parsedPreview.forEach { line ->
+                                            if (line.isChecklist) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Text(
+                                                        text = if (line.isChecked) "✓" else "·",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (line.isChecked) {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.primary
+                                                        }
+                                                    )
+                                                    Text(
+                                                        text = line.text,
+                                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            } else {
+                                                Text(
+                                                    text = line.text,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = memo.plainContent.trim(),
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }

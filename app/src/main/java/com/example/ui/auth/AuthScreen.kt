@@ -2,6 +2,7 @@ package com.example.ui.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -71,22 +72,28 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 const val GMS_UNAVAILABLE_MESSAGE =
-    "当前设备未安装 Google Play 服务，无法云同步；数据已安全保存在本地，可使用离线 JSON 备份"
+    "当前设备未安装或未启用 Google Play 服务，无法拉起 Google 登录；数据已安全保存在本地，可使用离线 JSON 备份"
+
+private tailrec fun Context?.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 fun isGooglePlayServicesAvailable(context: Context): Boolean {
-    val gmsResult = runCatching {
-        val cls = Class.forName("com.google.android.gms.common.GoogleApiAvailability")
-        val instance = cls.getMethod("getInstance").invoke(null)
-        val statusCode = cls.getMethod("isGooglePlayServicesAvailable", Context::class.java)
-            .invoke(instance, context) as Int
-        statusCode == 0
+    val directGmsStatus = runCatching {
+        com.google.android.gms.common.GoogleApiAvailability.getInstance()
+            .isGooglePlayServicesAvailable(context) == com.google.android.gms.common.ConnectionResult.SUCCESS
     }.getOrNull()
-    if (gmsResult != null) return gmsResult
+    if (directGmsStatus != null) return directGmsStatus
 
     return runCatching {
         val pkgInfo = context.packageManager.getPackageInfo("com.google.android.gms", 0)
@@ -95,7 +102,9 @@ fun isGooglePlayServicesAvailable(context: Context): Boolean {
 }
 
 private fun getGoogleWebClientId(context: Context): String? =
-    context.getString(R.string.default_web_client_id).trim().takeIf { it.isNotEmpty() }
+    runCatching { context.getString(R.string.default_web_client_id).trim() }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
 
 fun attemptAutoSignIn(
     context: Context,
@@ -108,8 +117,9 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
+    val activity = context.findActivity()
     val clientId = getGoogleWebClientId(context)
-    if (clientId == null) {
+    if (activity == null || clientId == null) {
         onUnauthenticated()
         return
     }
@@ -126,7 +136,7 @@ fun attemptAutoSignIn(
 
     scope.launch {
         try {
-            val result = credentialManager.getCredential(context, request)
+            val result = credentialManager.getCredential(activity, request)
             val credential = result.credential
             if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
@@ -136,7 +146,9 @@ fun attemptAutoSignIn(
             } else {
                 onUnauthenticated()
             }
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             onUnauthenticated()
         }
     }
@@ -150,13 +162,14 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    if (!isGooglePlayServicesAvailable(context)) {
-        onAuthError(GMS_UNAVAILABLE_MESSAGE)
+    val activity = context.findActivity()
+    if (activity == null) {
+        onAuthError("当前界面上下文无法拉起 Google 登录，请返回主界面重试")
         return
     }
     val clientId = getGoogleWebClientId(context)
     if (clientId == null) {
-        onAuthError("未配置 Google 登录服务；数据已安全保存在本地，可使用离线 JSON 备份")
+        onAuthError("未配置 Google 登录服务（缺少 default_web_client_id）；数据已安全保存在本地，可使用离线 JSON 备份")
         return
     }
 
@@ -167,12 +180,7 @@ fun onGoogleSignInClicked(
 
     scope.launch {
         try {
-            val activity = context as? Activity
-            val result = if (activity != null) {
-                credentialManager.getCredential(activity, request)
-            } else {
-                credentialManager.getCredential(context, request)
-            }
+            val result = credentialManager.getCredential(activity, request)
             val credential = result.credential
             if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
@@ -185,6 +193,8 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: GetCredentialUnsupportedException) {
             Log.w("Auth", "Credential Manager unsupported (likely missing GMS)", e)
             onAuthError(GMS_UNAVAILABLE_MESSAGE)
@@ -192,14 +202,14 @@ fun onGoogleSignInClicked(
             Log.w("Auth", "Credential provider missing (likely missing GMS)", e)
             onAuthError(GMS_UNAVAILABLE_MESSAGE)
         } catch (e: NoCredentialException) {
-            Log.w("Auth", "No Google credential available", e)
+            Log.w("Auth", "No Google credential available: ${e.message}", e)
             if (!isGooglePlayServicesAvailable(context)) {
                 onAuthError(GMS_UNAVAILABLE_MESSAGE)
             } else {
-                onAuthError("当前设备暂无可用的 Google 账号，请先在系统设置中登录 Google 账号，或使用离线 JSON 备份")
+                onAuthError("未找到可用的 Google 账号凭证。请确认手机已登录 Google 账号、网络可访问 Google 服务，且安装包签名 SHA-1 与 Firebase 配置一致；本地数据已安全保存，也可使用离线 JSON 备份。")
             }
         } catch (e: GetCredentialException) {
-            Log.e("Auth", "Google Sign-In credential error", e)
+            Log.e("Auth", "Google Sign-In credential error: ${e.type} / ${e.message}", e)
             val msgLower = e.message.orEmpty().lowercase()
             if (!isGooglePlayServicesAvailable(context) ||
                 msgLower.contains("provider") ||
@@ -209,8 +219,13 @@ fun onGoogleSignInClicked(
                 msgLower.contains("not supported")
             ) {
                 onAuthError(GMS_UNAVAILABLE_MESSAGE)
+            } else if (msgLower.contains("developer") || msgLower.contains("10:") || msgLower.contains("28436") || msgLower.contains("28444")) {
+                onAuthError("Google 登录签名校验未通过（SHA-1 与 Firebase 控制台不一致）。若使用自定义签名证书打包，请在 Firebase 控制台添加该证书的 SHA-1 指纹并更新 google-services.json。")
+            } else if (msgLower.contains("network") || msgLower.contains("timeout") || msgLower.contains("connect")) {
+                onAuthError("无法连接 Google 登录服务器，请检查网络环境后重试；本地数据不受影响。")
             } else {
-                onAuthError("Google 登录暂时不可用，数据已安全保存在本地，可使用离线 JSON 备份")
+                val detail = e.localizedMessage?.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+                onAuthError("无法拉起 Google 登录$detail。请检查 Google Play 服务与网络环境，或先使用离线 JSON 备份。")
             }
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
@@ -233,14 +248,16 @@ fun signOutUser(
     onSignOutComplete: () -> Unit,
     scope: CoroutineScope
 ) {
-    Firebase.auth.signOut()
     scope.launch {
-        try {
-            credentialManager.clearCredentialState(ClearCredentialStateRequest())
-        } catch (e: Exception) {
-            Log.e("Auth", "Failed to clear credential state", e)
-        } finally {
-            onSignOutComplete()
+        withContext(NonCancellable) {
+            try {
+                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            } catch (e: Exception) {
+                Log.w("Auth", "Failed to clear credential state: ${e.message}")
+            } finally {
+                Firebase.auth.signOut()
+                onSignOutComplete()
+            }
         }
     }
 }

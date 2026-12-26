@@ -177,7 +177,7 @@ fun CalendarScreen(
 
     val listState = rememberLazyListState()
     val headerFormat = remember { SimpleDateFormat("yyyy 年 MM 月", Locale.CHINA) }
-    val dayDetailFormat = remember { SimpleDateFormat("MM月dd日 EEEE", Locale.CHINA) }
+    val dayDetailFormat = remember { SimpleDateFormat("MM 月 dd 日 EEEE", Locale.CHINA) }
     val selectedAcademicBadge = remember(selectedDateMillis, academicWeekVersion) {
         CampusAcademicHelper.formatAcademicWeekBadge(context, selectedDateMillis)
     }

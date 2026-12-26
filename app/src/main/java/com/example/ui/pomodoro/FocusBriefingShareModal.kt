@@ -148,7 +148,7 @@ internal fun buildBookplateCompanionQuote(briefing: FocusBriefingData): String {
     val topCat = briefing.topCategories.firstOrNull()
     return when {
         isLateNight ->
-            "最晚一次静心收尾在 $latestTime，纸墨记录下每一段沉淀"
+            "最晚一次静心收尾在 $latestTime，纸墨留存此刻沉淀"
         topCat != null && topCat.minutes >= 45 ->
             "本周期在「${topCat.label}」投入最多，累计沉淀 ${formatBriefingDurationLabel(topCat.minutes)}"
         briefing.effectiveSessionCount > 0 ->
@@ -675,9 +675,12 @@ private fun BookplateJournalPreviewCard(
                     ) {
                         Text(
                             text = "「$companionQuote」",
-                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 19.sp
+                            ),
                             color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                         )
                     }
 
@@ -1283,11 +1286,11 @@ private fun drawBookplatePosterCanvas(
     canvas.drawRoundRect(quoteBoxRect, 28f, 28f, tilePaint)
     val quotePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = onSurfaceVariantArgb
-        textSize = 30f
+        textSize = 28f
     }
     val quoteLines = wrapTextToTwoLines("「$companionQuote」", quotePaint, contentWidth - 64f)
     quoteLines.forEachIndexed { idx, line ->
-        canvas.drawText(line, left + 32f, quoteBoxTop + 62f + idx * 46f, quotePaint)
+        canvas.drawText(line, left + 32f, quoteBoxTop + 62f + idx * 44f, quotePaint)
     }
 
     // 8. Footer Watermark
@@ -1313,6 +1316,15 @@ private fun wrapTextToTwoLines(text: String, paint: Paint, maxWidth: Float): Lis
     var split = text.length
     while (split > 1 && paint.measureText(text.substring(0, split)) > maxWidth) {
         split--
+    }
+    // Avoid leaving 1~3 orphan characters (like "淀」") on the second line by breaking at natural punctuation
+    val naturalBreak = text.substring(0, split).lastIndexOfAny(charArrayOf('，', '、', '·', '；', ' '))
+    if (naturalBreak >= 4 && (text.length - split) <= 4) {
+        val candidateFirst = text.substring(0, naturalBreak + 1).trimEnd()
+        val candidateSecond = text.substring(naturalBreak + 1).trimStart()
+        if (paint.measureText(candidateFirst) <= maxWidth && paint.measureText(candidateSecond) <= maxWidth) {
+            return listOf(candidateFirst, candidateSecond)
+        }
     }
     val first = text.substring(0, split)
     val remainder = text.substring(split)

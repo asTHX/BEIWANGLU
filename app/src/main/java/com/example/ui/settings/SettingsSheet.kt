@@ -526,7 +526,6 @@ fun SettingsMenuSheet(
     val shortWeekSummary = remember(currentAcademicWeekBadge) {
         currentAcademicWeekBadge
             .substringBefore("·")
-            .replace(" ", "")
             .trim()
             .ifBlank { currentAcademicWeekBadge }
     }
@@ -567,7 +566,10 @@ fun SettingsMenuSheet(
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.surface,
                 snackbarHost = {
-                    com.example.AtelierSnackbarHost(hostState = snackbarHostState)
+                    com.example.AtelierSnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.navigationBarsPadding()
+                    )
                 },
                 topBar = {
                     TopAppBar(
@@ -1402,11 +1404,23 @@ fun SettingsMenuSheet(
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    AtelierTag(text = "Material You")
-                    AtelierTag(text = "6 套纸墨护眼")
-                    AtelierTag(text = "本地优先")
+                    AtelierTag(
+                        text = "Material You",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AtelierTag(
+                        text = "6 套纸墨护眼",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AtelierTag(
+                        text = "本地优先",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Text(
                     text = "默认全量本地存储，支持 JSON 离线迁移与可选 Google 云同步；BYOK 大模型密钥仅保存在本机。",

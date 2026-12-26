@@ -1299,7 +1299,7 @@ fun MemoCardContent(
             showCelebrateFlash -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f).compositeOver(baseSurface)
             isSelectedInBatch -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f).compositeOver(baseSurface)
             memo.isCompleted -> MaterialTheme.colorScheme.surfaceContainer
-            isOverdue -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.22f).compositeOver(baseSurface)
+            isOverdue -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.52f).compositeOver(baseSurface)
             else -> baseSurface
         },
         animationSpec = CampusMotion.effectsDefault(),
@@ -1313,7 +1313,6 @@ fun MemoCardContent(
 
     val cardBorder = when {
         isSelectedInBatch -> BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
-        isOverdue -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.34f))
         else -> null
     }
 

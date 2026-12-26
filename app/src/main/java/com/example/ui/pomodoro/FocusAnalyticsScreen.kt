@@ -569,11 +569,13 @@ fun FocusAnalyticsScreen(
                                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.primary
                                         )
-                                        ChronoBadge(
-                                            text = formatHoursCaption(totalMinutesInPeriod),
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
+                                        if (totalMinutesInPeriod >= 60) {
+                                            ChronoBadge(
+                                                text = formatHoursCaption(totalMinutesInPeriod),
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
                                     }
                                     Row(
                                         verticalAlignment = Alignment.Bottom,
@@ -645,7 +647,7 @@ fun FocusAnalyticsScreen(
                                     subtitle = when {
                                         totalInitiated <= 0 -> "等待首轮记录"
                                         totalDistractionsInPeriod > 0 -> "含 $totalDistractionsInPeriod 次分心提醒"
-                                        earlyOrAbandonedCount > 0 -> "未满时长/中断 $earlyOrAbandonedCount 次"
+                                        earlyOrAbandonedCount > 0 -> "未满时长 $earlyOrAbandonedCount 次"
                                         else -> "零中断自律"
                                     },
                                     accentColor = if (totalDistractionsInPeriod > 0) {

@@ -1026,7 +1026,7 @@ private fun AiChatMessageItem(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(1f, fill = false)
                                         .heightIn(min = 48.dp)
                                         .clip(CircleShape)
                                         .clickable(role = Role.Button) { onOpenMemo(memo) }

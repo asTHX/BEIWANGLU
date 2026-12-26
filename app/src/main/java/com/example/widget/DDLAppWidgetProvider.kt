@@ -1,5 +1,6 @@
 package com.example.widget
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -362,16 +363,18 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
                 )
             )
 
-            // Wire circular '+' quick-add button
+            // Wire circular '+' quick-add button (with Android 14+ BAL opt-in)
             val quickAddIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(EXTRA_WIDGET_QUICK_ADD, true)
             }
+            val launchOptions = buildWidgetActivityLaunchOptions()
             val quickAddPi = PendingIntent.getActivity(
                 context,
                 appWidgetId * 31 + 7,
                 quickAddIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                launchOptions
             )
             views.setOnClickPendingIntent(R.id.widget_add_memo_btn, quickAddPi)
 
@@ -421,7 +424,7 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
                     applyTint(views, R.id.widget_complete_top_icon, palette.checkSpotlightTintArgb)
                     views.setOnClickPendingIntent(
                         R.id.widget_complete_top_btn,
-                        buildCompletePendingIntent(context, topWithDdl.id, topWithDdl.title)
+                        buildCompletePendingIntent(context, topWithDdl.id, topWithDdl.title, topWithDdl.deadlineMillis)
                     )
                 } else {
                     views.setViewVisibility(R.id.widget_complete_top_btn, View.GONE)
@@ -459,7 +462,7 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
                         if (item.id.isNotBlank()) {
                             views.setOnClickPendingIntent(
                                 ROW_CHECK_IDS[idx],
-                                buildCompletePendingIntent(context, item.id, item.title)
+                                buildCompletePendingIntent(context, item.id, item.title, item.deadlineMillis)
                             )
                         }
                     }
@@ -485,23 +488,38 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
                 context,
                 appWidgetId,
                 launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                launchOptions
             )
             views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
 
+        private fun buildWidgetActivityLaunchOptions(): Bundle? {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ActivityOptions.makeBasic()
+                    .setPendingIntentCreatorBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    )
+                    .toBundle()
+            } else {
+                null
+            }
+        }
+
         private fun buildCompletePendingIntent(
             context: Context,
             memoId: String,
-            memoTitle: String
+            memoTitle: String,
+            occurrenceDeadlineMillis: Long = 0L
         ): PendingIntent {
             val completeIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
                 action = MemoAlarmScheduler.ACTION_MARK_COMPLETE
                 putExtra("memo_id", memoId)
                 putExtra("memo_title", memoTitle)
                 putExtra("notification_id", -1)
+                putExtra("occurrence_deadline_millis", occurrenceDeadlineMillis)
             }
             return PendingIntent.getBroadcast(
                 context,

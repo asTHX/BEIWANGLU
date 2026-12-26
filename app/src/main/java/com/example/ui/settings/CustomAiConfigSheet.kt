@@ -725,7 +725,7 @@ private fun AiModelPickerBottomSheet(
             AtelierTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = "搜索模型名称（如 deepseek / qwen / gemini / gpt）",
+                placeholder = "搜索模型（如 deepseek / qwen）",
                 singleLine = true,
                 leadingIcon = {
                     Icon(

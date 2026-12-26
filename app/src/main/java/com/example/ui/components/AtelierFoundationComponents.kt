@@ -426,7 +426,7 @@ fun AtelierTag(
 ) {
     Surface(
         modifier = modifier,
-        shape = CampusShapeTokens.extraSmall,
+        shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
         border = borderColor?.let { BorderStroke(1.dp, it) }
@@ -434,7 +434,7 @@ fun AtelierTag(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
         ) {
             if (leadingIcon != null) {
                 Icon(

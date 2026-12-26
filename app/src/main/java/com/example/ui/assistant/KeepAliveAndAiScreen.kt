@@ -1646,7 +1646,7 @@ private fun StageBreakdownPreviewBottomSheet(
         mutableStateOf(state.projectTitle)
     }
 
-    val shortDateFormat = remember { SimpleDateFormat("MM月dd日", Locale.CHINA) }
+    val shortDateFormat = remember { SimpleDateFormat("MM 月 dd 日", Locale.CHINA) }
     val dayMs = 24L * 3600_000L
     val selectedCount = state.subtasks.count { it.isSelected }
 
@@ -1836,14 +1836,14 @@ private fun StageBreakdownPreviewBottomSheet(
                                     modifier = Modifier.testTag("preview_subtask_checkbox_$index")
                                 )
                                 Surface(
-                                    shape = CampusShapeTokens.extraSmall,
+                                    shape = CircleShape,
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                                 ) {
                                     Text(
                                         text = phaseCode,
                                         style = ChronoTypography.telemetryPill,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -1879,17 +1879,16 @@ private fun StageBreakdownPreviewBottomSheet(
                                 )
                             }
 
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(start = 48.dp, end = 2.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Surface(
                                         color = catBg,
@@ -1909,22 +1908,29 @@ private fun StageBreakdownPreviewBottomSheet(
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
 
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    DayAdjustPillButton(
-                                        label = "-1 天",
-                                        onClick = { onAdjustSubtaskDays(index, -1) }
-                                    )
-                                    DayAdjustPillButton(
-                                        label = "+1 天",
-                                        onClick = { onAdjustSubtaskDays(index, 1) }
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        DayAdjustPillButton(
+                                            label = "-1 天",
+                                            onClick = { onAdjustSubtaskDays(index, -1) }
+                                        )
+                                        DayAdjustPillButton(
+                                            label = "+1 天",
+                                            onClick = { onAdjustSubtaskDays(index, 1) }
+                                        )
+                                    }
                                 }
                             }
                         }

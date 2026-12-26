@@ -607,7 +607,7 @@ internal fun NotificationPermissionHintBanner(
                 modifier = Modifier.size(18.dp)
             )
             Text(
-                text = "未开启通知权限，DDL 提醒将无法弹出",
+                text = "未开启通知权限，提醒无法弹出",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
                 maxLines = 2,
@@ -776,17 +776,13 @@ internal fun TodayMinimalistHeader(
                     )
 
                     Surface(
-                        color = if (memo.isCompleted) {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
+                        color = when {
+                            memo.isCompleted -> MaterialTheme.colorScheme.surfaceContainer
+                            isItemOverdue -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.52f)
+                            else -> MaterialTheme.colorScheme.surfaceContainerLow
                         },
                         shape = groupedShape,
-                        border = if (isItemOverdue) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.34f))
-                        } else {
-                            null
-                        },
+                        border = null,
                         shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
