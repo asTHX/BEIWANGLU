@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +83,7 @@ import com.example.system.PomodoroPhase
 import com.example.system.PomodoroTimerMode
 import com.example.ui.components.CampusHaptic
 import com.example.ui.components.LiveBreathingDot
+import com.example.ui.components.atelierPressScale
 import com.example.ui.components.campusPressable
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
@@ -509,11 +512,13 @@ fun PomodoroScreen(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
+                            val startBtnInteraction = remember { MutableInteractionSource() }
                             Button(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onToggleStartPause()
                                 },
+                                interactionSource = startBtnInteraction,
                                 shape = CampusShapeTokens.pill,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = ringPrimaryColor,
@@ -526,6 +531,10 @@ fun PomodoroScreen(
                                 modifier = Modifier
                                     .widthIn(min = 216.dp)
                                     .heightIn(min = 56.dp)
+                                    .atelierPressScale(
+                                        interactionSource = startBtnInteraction,
+                                        pressedScale = 0.97f
+                                    )
                                     .testTag("pomodoro_start_pause_btn")
                             ) {
                                 Icon(

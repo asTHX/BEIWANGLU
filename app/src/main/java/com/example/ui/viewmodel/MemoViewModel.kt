@@ -819,6 +819,13 @@ class MemoViewModel(
         }
     }
 
+    fun syncFocusedMinutesFromPomodoro(memoId: String, deltaMinutes: Int) {
+        if (memoId.isBlank() || deltaMinutes <= 0) return
+        viewModelScope.launch {
+            repository.syncFocusedMinutesFromEngine(memoId, deltaMinutes)
+        }
+    }
+
     fun deleteMemo(context: Context, memo: MemoItem) {
         viewModelScope.launch {
             val now = System.currentTimeMillis()

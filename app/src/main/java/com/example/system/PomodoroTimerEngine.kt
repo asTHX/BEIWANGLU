@@ -897,6 +897,17 @@ object PomodoroTimerEngine {
         persistSessionEntity(appContext, entity)
         if (memoId.isNotBlank()) {
             persistMemoFocusedMinutes(appContext, memoId, safeMins)
+            _state.update { current ->
+                if (current.boundMemo?.id == memoId) {
+                    current.copy(
+                        boundMemo = current.boundMemo.copy(
+                            focusedMinutes = (current.boundMemo.focusedMinutes + safeMins).coerceAtLeast(0)
+                        )
+                    )
+                } else {
+                    current
+                }
+            }
         }
         _events.tryEmit("已补录线下自习 ${safeMins} 分钟")
     }

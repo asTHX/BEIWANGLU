@@ -19,8 +19,8 @@ android {
     targetSdk = 36
     val cliVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()
     val cliVersionName = providers.gradleProperty("appVersionName").orNull?.takeIf { it.isNotBlank() }
-    versionCode = cliVersionCode ?: 4
-    versionName = cliVersionName ?: "2.6.0"
+    versionCode = cliVersionCode ?: 6
+    versionName = cliVersionName ?: "3.3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

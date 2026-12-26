@@ -1,8 +1,11 @@
 package com.example.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -165,6 +168,11 @@ fun MilestoneGroupProgressSection(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (reducedMotion) Modifier else Modifier.animateContentSize(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                )
+            )
             .testTag("milestone_groups_card"),
         shape = MaterialTheme.shapes.large,
         color = CampusDepth.editorialCardContainer(),
@@ -249,15 +257,8 @@ fun MilestoneGroupProgressSection(
                 enter = CampusMotion.panelExpandEnter(reducedMotion),
                 exit = CampusMotion.panelShrinkExit(reducedMotion)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             groups.forEachIndexed { idx, group ->
-                if (idx > 0) {
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                    )
-                }
-
                 val isExpanded = expandedMap[group.groupKey] ?: false
                 val animatedProgress by animateFloatAsState(
                     targetValue = group.progressFraction,
@@ -267,13 +268,17 @@ fun MilestoneGroupProgressSection(
                 val catColor = parseCategoryColor(group.category)
                 val catInk = parseCategoryInkColor(group.category)
                 val nextPendingStage = group.stages.firstOrNull { !it.isCompleted }
+                val groupShape = com.example.ui.theme.atelierGroupedItemShape(
+                    index = idx,
+                    count = groups.size
+                )
 
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = groupShape,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
+                        .clip(groupShape)
                         .clickable { expandedMap[group.groupKey] = !isExpanded }
                 ) {
                     Column(
@@ -372,18 +377,21 @@ fun MilestoneGroupProgressSection(
                         ) {
                             Column(
                                 modifier = Modifier.padding(top = 4.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                group.stages.forEach { stageMemo ->
+                                group.stages.forEachIndexed { stageIdx, stageMemo ->
                                     val shortStageTitle = stageMemo.title
                                         .replace("${group.groupName} · ", "")
+                                    val stageShape = com.example.ui.theme.atelierGroupedItemShape(
+                                        index = stageIdx,
+                                        count = group.stages.size
+                                    )
                                     Surface(
                                         color = CampusDepth.editorialCardContainer(),
-                                        shape = MaterialTheme.shapes.small,
-                                        border = CampusDepth.hairlineBorder(),
+                                        shape = stageShape,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(MaterialTheme.shapes.small)
+                                            .clip(stageShape)
                                             .clickable { onStageClick(stageMemo) }
                                     ) {
                                         Row(
@@ -470,6 +478,11 @@ fun ProjectAccordionCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (reducedMotion) Modifier else Modifier.animateContentSize(
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                )
+            )
             .testTag("project_accordion_${group.groupKey}"),
         shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
@@ -566,16 +579,20 @@ fun ProjectAccordionCard(
             ) {
                 Column(
                     modifier = Modifier.padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    group.stages.forEach { stageMemo ->
+                    group.stages.forEachIndexed { stageIdx, stageMemo ->
                         val shortStageTitle = stageMemo.title.replace("${group.groupName} · ", "")
+                        val stageShape = com.example.ui.theme.atelierGroupedItemShape(
+                            index = stageIdx,
+                            count = group.stages.size
+                        )
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            shape = MaterialTheme.shapes.medium,
+                            shape = stageShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(MaterialTheme.shapes.medium)
+                                .clip(stageShape)
                                 .clickable { onStageClick(stageMemo) }
                         ) {
                             Row(

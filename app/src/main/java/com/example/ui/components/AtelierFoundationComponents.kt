@@ -468,11 +468,10 @@ fun LiveBreathingDot(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val tabVisible = LocalTabVisible.current
-    val pulse = if (reducedMotion || !tabVisible) {
-        1f
+    val pulseState = if (reducedMotion || !tabVisible) {
+        remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     } else {
-        val transition = rememberInfiniteTransition(label = "live_breathing_dot")
-        val value by transition.animateFloat(
+        rememberInfiniteTransition(label = "live_breathing_dot").animateFloat(
             initialValue = 0.42f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -481,7 +480,6 @@ fun LiveBreathingDot(
             ),
             label = "live_dot_alpha"
         )
-        value
     }
 
     Box(
@@ -491,7 +489,7 @@ fun LiveBreathingDot(
         Box(
             modifier = Modifier
                 .size(size * 1.9f)
-                .graphicsLayer { alpha = pulse * 0.32f }
+                .graphicsLayer { alpha = pulseState.value * 0.32f }
                 .clip(CircleShape)
                 .background(color)
         )

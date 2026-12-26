@@ -82,6 +82,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +96,7 @@ import com.example.data.model.CategoryTag
 import com.example.data.model.MemoItem
 import com.example.system.CustomAiConfig
 import com.example.system.ai.AiAssistantMode
+import com.example.system.ai.AiAssistantRepository
 import com.example.system.ai.AiChatMessage
 import com.example.system.ai.AiExecutionDefaults
 import com.example.system.ai.AiExecutionResult
@@ -148,6 +153,8 @@ fun AiAssistantBottomSheet(
     onOpenOfflineStageBreakdown: () -> Unit,
     onOpenOfflineNoticeExtract: () -> Unit,
     onStartFocusRequested: (StartFocusLaunchRequest) -> Unit,
+    onOpenMemo: (MemoItem) -> Unit = {},
+    onFocusMemo: (MemoItem) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -300,6 +307,14 @@ fun AiAssistantBottomSheet(
                                                 }
                                             }
                                         )
+                                    },
+                                    onOpenMemo = { memo ->
+                                        onDismiss()
+                                        onOpenMemo(memo)
+                                    },
+                                    onFocusMemo = { memo ->
+                                        onDismiss()
+                                        onFocusMemo(memo)
                                     }
                                 )
                             }
@@ -810,6 +825,72 @@ private fun AiConfiguredEmptyState(
     }
 }
 
+internal fun sanitizeAiDisplayText(raw: String): String =
+    AiAssistantRepository.sanitizeAiReplyText(raw)
+
+private val AI_BOLD_SEGMENT_REGEX = Regex("""\*\*(.+?)\*\*""")
+private val AI_LIST_BULLET_REGEX = Regex("""^(\s*)[*-]\s+(.+)$""")
+
+internal fun buildAiMarkdownAnnotatedString(raw: String): AnnotatedString {
+    val sanitized = sanitizeAiDisplayText(raw)
+    val lines = sanitized.lines()
+    return buildAnnotatedString {
+        lines.forEachIndexed { lineIdx, rawLine ->
+            val bulletMatch = AI_LIST_BULLET_REGEX.matchEntire(rawLine)
+            val displayLine = if (bulletMatch != null) {
+                val indent = if (bulletMatch.groupValues[1].length >= 2) "    " else "  "
+                "${indent}· ${bulletMatch.groupValues[2]}"
+            } else {
+                rawLine
+            }
+
+            var cursor = 0
+            AI_BOLD_SEGMENT_REGEX.findAll(displayLine).forEach { match ->
+                if (match.range.first > cursor) {
+                    append(displayLine.substring(cursor, match.range.first))
+                }
+                val boldStart = length
+                append(match.groupValues[1])
+                addStyle(
+                    style = SpanStyle(fontWeight = FontWeight.SemiBold),
+                    start = boldStart,
+                    end = length
+                )
+                cursor = match.range.last + 1
+            }
+            if (cursor < displayLine.length) {
+                append(displayLine.substring(cursor))
+            }
+            if (lineIdx < lines.lastIndex) {
+                append('\n')
+            }
+        }
+    }
+}
+
+internal fun findMentionedLocalMemos(
+    replyText: String,
+    existingMemos: List<MemoItem>,
+    maxMatches: Int = 2
+): List<MemoItem> {
+    val cleanReply = sanitizeAiDisplayText(replyText)
+    if (cleanReply.isBlank() || existingMemos.isEmpty()) return emptyList()
+    return existingMemos
+        .asSequence()
+        .filter { it.title.trim().length >= 2 }
+        .sortedWith(
+            compareBy<MemoItem> { it.isCompleted }
+                .thenByDescending { it.title.trim().length }
+        )
+        .filter { memo ->
+            val needle = memo.title.trim()
+            cleanReply.contains(needle, ignoreCase = true)
+        }
+        .distinctBy { it.id }
+        .take(maxMatches.coerceAtLeast(1))
+        .toList()
+}
+
 @Composable
 private fun AiChatMessageItem(
     message: AiChatMessage,
@@ -818,7 +899,9 @@ private fun AiChatMessageItem(
     onRetry: () -> Unit,
     onToggleAction: (String) -> Unit,
     onToggleStage: (String, Int) -> Unit,
-    onConfirmExecute: () -> Unit
+    onConfirmExecute: () -> Unit,
+    onOpenMemo: (MemoItem) -> Unit,
+    onFocusMemo: (MemoItem) -> Unit
 ) {
     if (message.role == AiMessageRole.USER) {
         Row(
@@ -894,7 +977,14 @@ private fun AiChatMessageItem(
         return
     }
 
-    // Standard Assistant Reply + Optional Action Proposal Card Group
+    // Standard Assistant Reply + Optional Mentioned Memo Quick Pills + Action Proposal Cards
+    val formattedReply = remember(message.text) {
+        buildAiMarkdownAnnotatedString(message.text)
+    }
+    val mentionedMemos = remember(message.text, existingMemos) {
+        findMentionedLocalMemos(message.text, existingMemos, maxMatches = 2)
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -907,15 +997,81 @@ private fun AiChatMessageItem(
                 bottomEnd = 18.dp
             ),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = CampusDepth.hairlineBorder(),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-            )
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = formattedReply,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                if (mentionedMemos.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        mentionedMemos.forEach { memo ->
+                            val shortTitle = if (memo.title.length > 12) {
+                                "${memo.title.take(12)}…"
+                            } else {
+                                memo.title
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) { onOpenMemo(memo) }
+                                        .testTag("ai_reply_view_memo_${memo.id}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.CenterStart,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = "查看 · $shortTitle",
+                                            style = EmphasizedTypography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) { onFocusMemo(memo) }
+                                        .testTag("ai_reply_focus_memo_${memo.id}")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = "去专注",
+                                            style = EmphasizedTypography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (message.actions.isNotEmpty()) {
@@ -939,8 +1095,7 @@ private fun AiThinkingRow(
 ) {
     Surface(
         shape = CampusShapeTokens.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
-        border = CampusDepth.hairlineBorder(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(

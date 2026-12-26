@@ -130,6 +130,30 @@ fun Modifier.campusPressable(
 }
 
 /**
+ * Reusable M3E GPU-only press-scale feedback modifier (`graphicsLayer` scale 1f -> [pressedScale]).
+ * Automatically no-ops when [LocalReducedMotion] is active.
+ */
+@Composable
+fun Modifier.atelierPressScale(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.97f,
+    enabled: Boolean = true
+): Modifier {
+    val reducedMotion = LocalReducedMotion.current
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scaleState = animateFloatAsState(
+        targetValue = if (isPressed && enabled && !reducedMotion) pressedScale else 1f,
+        animationSpec = CampusMotion.spatialFast(),
+        label = "atelier_press_scale"
+    )
+    return this.graphicsLayer {
+        val s = scaleState.value
+        scaleX = s
+        scaleY = s
+    }
+}
+
+/**
  * Accessible MD3 circular check control enforcing a minimum 48.dp touch target,
  * Material ripple indication, critically-damped color transition, and spatial spring checkmark.
  */
@@ -170,6 +194,15 @@ fun MinimalistCheckCircle(
         animationSpec = CampusMotion.spatialFast(),
         label = "check_circle_press_scale"
     )
+    val cornerPercent by androidx.compose.animation.core.animateIntAsState(
+        targetValue = if (checked) 30 else 50,
+        animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap()
+        } else {
+            androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 520f)
+        },
+        label = "check_morph_corner_pct"
+    )
 
     Box(
         contentAlignment = Alignment.Center,
@@ -190,7 +223,7 @@ fun MinimalistCheckCircle(
             )
     ) {
         Surface(
-            shape = CircleShape,
+            shape = RoundedCornerShape(percent = cornerPercent.coerceIn(24, 50)),
             color = fillColor,
             border = BorderStroke(1.8.dp, borderColor),
             modifier = Modifier

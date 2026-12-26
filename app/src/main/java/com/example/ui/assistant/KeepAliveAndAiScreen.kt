@@ -32,10 +32,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.ContentPasteSearch
 import androidx.compose.material.icons.outlined.EventNote
-import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -225,7 +226,6 @@ fun KeepAliveAndAiScreen(
                     )
                 }
                 StageBreakdownBentoCard(
-                    aiReady = aiReady,
                     hasPendingPlan = successState != null,
                     pendingCount = successState?.subtasks?.count { it.isSelected } ?: 0,
                     modifier = Modifier.fillMaxWidth(),
@@ -236,21 +236,19 @@ fun KeepAliveAndAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     ToolboxCompactModuleCard(
-                        eyebrow = "破冰起步",
-                        icon = Icons.Outlined.AutoAwesome,
+                        icon = Icons.Outlined.Casino,
                         title = "帮我选一个",
-                        subtitle = "拖延破冰 · 随机锁定 25 分钟起步",
+                        subtitle = "拖延破冰 · 25 分钟起步",
                         metricBadge = "${uncompletedMemos.size} 项候选",
                         testTag = "toolbox_card_breaker",
                         modifier = Modifier.weight(1f),
                         onClick = { activeModalName = ActiveToolboxModal.PROCRASTINATION_BREAKER.name }
                     )
                     ToolboxCompactModuleCard(
-                        eyebrow = "标准流程",
                         icon = Icons.Outlined.Bookmarks,
                         title = "高频任务模板",
-                        subtitle = "一键套用学业流程模板",
-                        metricBadge = "$templateCount 套模板",
+                        subtitle = "一键套用学业流程",
+                        metricBadge = "$templateCount 套",
                         testTag = "toolbox_card_templates",
                         modifier = Modifier.weight(1f),
                         onClick = { activeModalName = ActiveToolboxModal.TASK_TEMPLATES.name }
@@ -261,21 +259,19 @@ fun KeepAliveAndAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     ToolboxCompactModuleCard(
-                        eyebrow = "文本解析",
                         icon = Icons.Outlined.ContentPasteSearch,
                         title = "群通知智能提取",
-                        subtitle = "粘贴群通知一键解析 DDL 与地点",
-                        metricBadge = "离线可用",
+                        subtitle = "粘贴文本 · 解析 DDL 与地点",
+                        metricBadge = null,
                         testTag = "toolbox_card_notice_extract",
                         modifier = Modifier.weight(1f),
                         onClick = onOpenNoticeExtract
                     )
                     ToolboxCompactModuleCard(
-                        eyebrow = "时间账本",
-                        icon = Icons.Outlined.Insights,
+                        icon = Icons.Outlined.BarChart,
                         title = "专注复盘统计",
-                        subtitle = "热力图、时段分布与专注明细",
-                        metricBadge = if (todayFocusMinutes > 0) "今日 ${todayFocusMinutes}m" else "复盘图表",
+                        subtitle = "热力图 · 时段分布与明细",
+                        metricBadge = if (todayFocusMinutes > 0) "今日 ${todayFocusMinutes}m" else null,
                         testTag = "toolbox_card_focus_analytics",
                         modifier = Modifier.weight(1f),
                         onClick = onOpenFocusAnalytics
@@ -298,7 +294,6 @@ fun KeepAliveAndAiScreen(
                 )
 
                 StageBreakdownBentoCard(
-                    aiReady = aiReady,
                     hasPendingPlan = successState != null,
                     pendingCount = successState?.subtasks?.count { it.isSelected } ?: 0,
                     modifier = Modifier.fillMaxWidth(),
@@ -310,8 +305,7 @@ fun KeepAliveAndAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ToolboxCompactModuleCard(
-                        eyebrow = "破冰起步",
-                        icon = Icons.Outlined.AutoAwesome,
+                        icon = Icons.Outlined.Casino,
                         title = "帮我选一个",
                         subtitle = "拖延破冰 · 立刻开干",
                         metricBadge = "${uncompletedMemos.size} 项候选",
@@ -320,10 +314,9 @@ fun KeepAliveAndAiScreen(
                         onClick = { activeModalName = ActiveToolboxModal.PROCRASTINATION_BREAKER.name }
                     )
                     ToolboxCompactModuleCard(
-                        eyebrow = "标准流程",
                         icon = Icons.Outlined.Bookmarks,
                         title = "高频任务模板",
-                        subtitle = "一键套用学业流程模板",
+                        subtitle = "一键套用学业流程",
                         metricBadge = "$templateCount 套",
                         testTag = "toolbox_card_templates",
                         modifier = Modifier.weight(1f),
@@ -336,21 +329,19 @@ fun KeepAliveAndAiScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ToolboxCompactModuleCard(
-                        eyebrow = "文本解析",
                         icon = Icons.Outlined.ContentPasteSearch,
                         title = "群通知智能提取",
                         subtitle = "一键提取 DDL 与地点",
-                        metricBadge = "离线可用",
+                        metricBadge = null,
                         testTag = "toolbox_card_notice_extract",
                         modifier = Modifier.weight(1f),
                         onClick = onOpenNoticeExtract
                     )
                     ToolboxCompactModuleCard(
-                        eyebrow = "时间账本",
-                        icon = Icons.Outlined.Insights,
+                        icon = Icons.Outlined.BarChart,
                         title = "专注复盘统计",
-                        subtitle = "热力图与专注分布",
-                        metricBadge = if (todayFocusMinutes > 0) "今日 ${todayFocusMinutes}m" else "复盘图表",
+                        subtitle = "热力图 · 专注分布",
+                        metricBadge = if (todayFocusMinutes > 0) "今日 ${todayFocusMinutes}m" else null,
                         testTag = "toolbox_card_focus_analytics",
                         modifier = Modifier.weight(1f),
                         onClick = onOpenFocusAnalytics
@@ -451,11 +442,20 @@ private fun DdlWallSpotlightBentoCard(
     val isOverdue = remainingMs != null && remainingMs < 0L
     val isUrgent = remainingMs != null && remainingMs in 0L..(3L * dayMs)
 
-    val heroContainer = MaterialTheme.colorScheme.primaryContainer
-    val heroOnContainer = MaterialTheme.colorScheme.onPrimaryContainer
-    val heroMutedInk = heroOnContainer.copy(alpha = 0.78f)
+    // Overdue uses solid errorContainer + onErrorContainer with ZERO border; normal uses primaryContainer
+    val heroContainer = if (isOverdue) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val heroOnContainer = if (isOverdue) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    val heroMutedInk = heroOnContainer.copy(alpha = 0.72f)
     val accentColor = when {
-        isOverdue -> MaterialTheme.colorScheme.error
+        isOverdue -> heroOnContainer
         isUrgent -> ext.warning
         else -> heroOnContainer
     }
@@ -492,17 +492,13 @@ private fun DdlWallSpotlightBentoCard(
         shape = CampusShapeTokens.extraLarge,
         color = heroContainer,
         contentColor = heroOnContainer,
-        border = if (isOverdue) {
-            BorderStroke(1.25.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
-        } else {
-            null
-        },
+        border = null,
         shadowElevation = 0.dp,
         modifier = modifier
-            .heightIn(min = 154.dp)
+            .heightIn(min = 148.dp)
             .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
-                pressedScale = 0.985f,
+                pressedScale = 0.97f,
                 haptic = CampusHaptic.LIGHT_CLICK,
                 role = Role.Button,
                 onClick = onClick
@@ -513,7 +509,7 @@ private fun DdlWallSpotlightBentoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(AtelierDimens.CardPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -522,12 +518,13 @@ private fun DdlWallSpotlightBentoCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CampusShapeTokens.medium)
+                            .clip(CircleShape)
                             .background(badgeBg),
                         contentAlignment = Alignment.Center
                     ) {
@@ -538,27 +535,25 @@ private fun DdlWallSpotlightBentoCard(
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "截止看板",
-                            style = ChronoTypography.eyebrowCode,
-                            color = heroMutedInk
-                        )
-                        Text(
-                            text = "DDL 倒数日墙",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = heroOnContainer
-                        )
-                    }
+                    Text(
+                        text = "DDL 倒数日墙",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = heroOnContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                ChronoBadge(
-                    text = if (trackedCount > 0) "$trackedCount 项追踪" else "空闲",
-                    containerColor = badgeBg,
-                    contentColor = badgeInk,
-                    showLiveDot = isOverdue || isUrgent,
-                    dotColor = badgeInk
-                )
+                if (trackedCount > 0) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    ChronoBadge(
+                        text = "$trackedCount 项追踪",
+                        containerColor = badgeBg,
+                        contentColor = badgeInk,
+                        showLiveDot = isOverdue || isUrgent,
+                        dotColor = badgeInk
+                    )
+                }
             }
 
             Row(
@@ -573,7 +568,9 @@ private fun DdlWallSpotlightBentoCard(
                     Text(
                         text = if (topMemo != null) "最近截止焦点" else "当前暂无重点 DDL",
                         style = MaterialTheme.typography.bodySmall,
-                        color = heroMutedInk
+                        color = heroMutedInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = topMemo?.title ?: "打开倒数日墙检视全学期阶段计划",
@@ -596,14 +593,15 @@ private fun DdlWallSpotlightBentoCard(
                         fontSize = 36.sp,
                         lineHeight = 36.sp,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
+                        letterSpacing = (-0.5).sp,
+                        style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum 1, zero 0"),
                         color = accentColor
                     )
                     Text(
                         text = heroUnit,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = accentColor.copy(alpha = 0.88f),
+                        color = heroMutedInk,
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
@@ -614,26 +612,22 @@ private fun DdlWallSpotlightBentoCard(
 
 @Composable
 private fun StageBreakdownBentoCard(
-    aiReady: Boolean,
     hasPendingPlan: Boolean,
     pendingCount: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    // Borderless M3E surface matching peer entry cards; pending draft badge sits to the LEFT of `>`
     Surface(
         shape = CampusShapeTokens.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (hasPendingPlan) {
-            BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-        } else {
-            null
-        },
+        border = null,
         shadowElevation = 0.dp,
         modifier = modifier
-            .heightIn(min = 132.dp)
+            .heightIn(min = 112.dp)
             .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
-                pressedScale = 0.985f,
+                pressedScale = 0.97f,
                 haptic = CampusHaptic.LIGHT_CLICK,
                 role = Role.Button,
                 onClick = onClick
@@ -644,7 +638,7 @@ private fun StageBreakdownBentoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(AtelierDimens.CardPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -653,12 +647,13 @@ private fun StageBreakdownBentoCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CampusShapeTokens.medium)
+                            .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.secondaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -669,66 +664,44 @@ private fun StageBreakdownBentoCard(
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "阶段拆解",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "阶段任务拆解",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "阶段任务拆解",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                if (hasPendingPlan) {
-                    ChronoBadge(
-                        text = "待导入 $pendingCount",
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        showLiveDot = true,
-                        dotColor = MaterialTheme.colorScheme.primary
-                    )
-                } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (hasPendingPlan) {
+                        ChronoBadge(
+                            text = "待导入 $pendingCount",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            showLiveDot = true,
+                            dotColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                         modifier = Modifier.size(20.dp)
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "AI 负荷排期与本地截止日倒推，一键生成阶段清单",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                AtelierTag(
-                    text = if (aiReady) "AI 已就绪" else "本地倒推",
-                    containerColor = if (aiReady) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (aiReady) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
+            Text(
+                text = "AI 负荷排期 · 本地截止日倒推一键生成阶段清单",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -742,12 +715,13 @@ private fun AiLearningAssistantBentoCard(
     Surface(
         shape = CampusShapeTokens.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = null,
         shadowElevation = 0.dp,
         modifier = modifier
-            .heightIn(min = 124.dp)
+            .heightIn(min = 112.dp)
             .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
-                pressedScale = 0.985f,
+                pressedScale = 0.97f,
                 haptic = CampusHaptic.LIGHT_CLICK,
                 role = Role.Button,
                 onClick = onClick
@@ -758,7 +732,7 @@ private fun AiLearningAssistantBentoCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(AtelierDimens.CardPadding),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -767,12 +741,13 @@ private fun AiLearningAssistantBentoCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
-                            .clip(CampusShapeTokens.medium)
+                            .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -783,67 +758,52 @@ private fun AiLearningAssistantBentoCard(
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "行动 · 对话",
-                            style = ChronoTypography.eyebrowCode,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "AI 学习助手",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "AI 学习助手",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!aiReady) {
+                        ChronoBadge(
+                            text = "待配置",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "一句话速记与拆解 · 结合日程排期复盘",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                AtelierTag(
-                    text = if (aiReady) "已就绪" else "待配置",
-                    containerColor = if (aiReady) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    },
-                    contentColor = if (aiReady) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-            }
+            Text(
+                text = "一句话速记与拆解 · 结合日程排期复盘",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
 private fun ToolboxCompactModuleCard(
-    eyebrow: String,
     icon: ImageVector,
     title: String,
     subtitle: String,
-    metricBadge: String,
+    metricBadge: String?,
     testTag: String,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -851,12 +811,13 @@ private fun ToolboxCompactModuleCard(
     Surface(
         shape = CampusShapeTokens.extraLarge,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = null,
         shadowElevation = 0.dp,
         modifier = modifier
-            .heightIn(min = 148.dp)
+            .heightIn(min = 136.dp)
             .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
-                pressedScale = 0.985f,
+                pressedScale = 0.97f,
                 haptic = CampusHaptic.LIGHT_CLICK,
                 role = Role.Button,
                 onClick = onClick
@@ -872,41 +833,36 @@ private fun ToolboxCompactModuleCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .clip(CampusShapeTokens.medium)
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = title,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(20.dp)
                     )
                 }
 
-                AtelierTag(
-                    text = metricBadge,
-                    isTabular = true,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (!metricBadge.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ChronoBadge(
+                        text = metricBadge,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = eyebrow,
-                    style = ChronoTypography.eyebrowCode,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),

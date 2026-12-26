@@ -12,7 +12,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -20,6 +22,8 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,13 +47,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
@@ -79,6 +83,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -93,6 +100,7 @@ import com.example.system.atelierTopBarWindowInsets
 import com.example.ui.components.ChronoBadge
 import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.atelierHorizonGlow
+import com.example.ui.components.atelierPressScale
 import com.example.ui.pomodoro.PomodoroViewModel
 import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
@@ -390,7 +398,7 @@ fun AtelierEditorialHeader(
                                     modifier = Modifier.testTag("palette_picker_top_btn")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Palette,
+                                        imageVector = Icons.Outlined.Palette,
                                         contentDescription = "主题配色与深浅模式",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
@@ -465,6 +473,8 @@ private fun HeaderTelemetryEyebrow(
         } else {
             "$cleanWeek · $shortMonthDay"
         }
+        val reducedMotion = LocalReducedMotion.current
+        val displayStamp = if (currentTab == MainNavTab.CALENDAR) "$stamp · 校准周次" else stamp
         if (currentTab == MainNavTab.CALENDAR) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -474,22 +484,48 @@ private fun HeaderTelemetryEyebrow(
                     .clickable(role = Role.Button, onClick = onOpenWeekCalibrate)
                     .padding(vertical = 2.dp)
             ) {
+                AnimatedContent(
+                    targetState = displayStamp,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                        } else {
+                            (slideInVertically(tween(180)) { -it / 2 } + fadeIn(tween(180))) togetherWith
+                                (slideOutVertically(tween(150)) { it / 2 } + fadeOut(tween(150)))
+                        }
+                    },
+                    label = "header_week_odometer"
+                ) { textValue ->
+                    Text(
+                        text = textValue,
+                        style = ChronoTypography.eyebrowCode.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            AnimatedContent(
+                targetState = displayStamp,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                    } else {
+                        (slideInVertically(tween(180)) { -it / 2 } + fadeIn(tween(180))) togetherWith
+                            (slideOutVertically(tween(150)) { it / 2 } + fadeOut(tween(150)))
+                    }
+                },
+                label = "header_week_odometer_static"
+            ) { textValue ->
                 Text(
-                    text = "$stamp · 校准周次",
-                    style = ChronoTypography.eyebrowCode,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = textValue,
+                    style = ChronoTypography.eyebrowCode.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-        } else {
-            Text(
-                text = stamp,
-                style = ChronoTypography.eyebrowCode,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -509,10 +545,13 @@ fun AtelierFloatingDockBar(
     onSelectTab: (MainNavTab) -> Unit,
     onNewMemo: () -> Unit,
     onOpenAiAssistant: () -> Unit = {},
+    onOpenFabQuickTools: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val reducedMotion = LocalReducedMotion.current
+    val density = LocalDensity.current
+    val dragUpThresholdPx = remember(density) { with(density) { 36.dp.toPx() } }
     val surfaceFade = MaterialTheme.colorScheme.surface
 
     Box(
@@ -537,11 +576,20 @@ fun AtelierFloatingDockBar(
                 .widthIn(max = 520.dp)
                 .align(Alignment.Center)
         ) {
-            // Left/Center Floating Capsule Dock
+            // Left/Center Floating Capsule Dock (elevated tonal tier + 0.5dp rim in dark mode)
+            val isDarkDock = CampusDepth.isDarkTheme()
             Surface(
                 shape = CampusShapeTokens.floatingDock,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = CampusDepth.hairlineBorder(),
+                color = if (isDarkDock) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                border = if (isDarkDock) {
+                    BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                } else {
+                    null
+                },
                 shadowElevation = CampusDepth.dockShadowElevation(),
                 tonalElevation = 0.dp,
                 modifier = Modifier.weight(1f)
@@ -561,7 +609,7 @@ fun AtelierFloatingDockBar(
                         )
                         val pillContainerColor by animateColorAsState(
                             targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
                                 Color.Transparent
                             },
@@ -570,7 +618,7 @@ fun AtelierFloatingDockBar(
                         )
                         val pillContentColor by animateColorAsState(
                             targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
+                                MaterialTheme.colorScheme.onSecondaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
@@ -704,9 +752,36 @@ fun AtelierFloatingDockBar(
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .size(58.dp)
+                            .atelierPressScale(
+                                interactionSource = fabInteractionSource,
+                                pressedScale = 0.96f
+                            )
                             .clip(CircleShape)
                             .semantics {
-                                contentDescription = "新建备忘，长按打开 AI 助手"
+                                contentDescription = "新建备忘，长按或上滑打开快捷工具与 AI 助手"
+                            }
+                            .pointerInput(dragUpThresholdPx, onOpenFabQuickTools) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(
+                                        requireUnconsumed = false,
+                                        pass = PointerEventPass.Initial
+                                    )
+                                    val startY = down.position.y
+                                    var triggered = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        val dragUpDistance = startY - change.position.y
+                                        if (!triggered && dragUpDistance > dragUpThresholdPx) {
+                                            triggered = true
+                                            event.changes.forEach { it.consume() }
+                                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onOpenFabQuickTools()
+                                            break
+                                        }
+                                    }
+                                }
                             }
                             .combinedClickable(
                                 interactionSource = fabInteractionSource,

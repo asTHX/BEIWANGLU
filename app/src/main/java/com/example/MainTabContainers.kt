@@ -213,6 +213,8 @@ internal fun HomeTabContainer(
         compactCardMode = appPreferences.compactCardMode,
         collapseMilestonesByDefault = appPreferences.collapseHomeMilestonesByDefault,
         confirmBeforeComplete = appPreferences.confirmBeforeComplete,
+        eveningDigestHour = appPreferences.eveningDigestHour,
+        eveningDigestMinute = appPreferences.eveningDigestMinute,
         memoSortOrder = appPreferences.memoSortOrder,
         precomputedHomeState = homeDerivedState,
         onSearchQueryChange = viewModel::updateSearchQuery,

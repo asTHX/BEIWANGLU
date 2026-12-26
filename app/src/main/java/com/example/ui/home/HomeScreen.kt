@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -70,7 +71,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -143,6 +147,8 @@ fun HomeScreen(
     compactCardMode: Boolean = false,
     collapseMilestonesByDefault: Boolean = false,
     confirmBeforeComplete: Boolean = true,
+    eveningDigestHour: Int = 20,
+    eveningDigestMinute: Int = 30,
     memoSortOrder: MemoSortOrder = MemoSortOrder.BY_DEADLINE,
     precomputedHomeState: HomeDerivedState? = null,
     onSearchQueryChange: (String) -> Unit,
@@ -174,6 +180,26 @@ fun HomeScreen(
     val selectedBatchIds = remember { mutableStateListOf<String>() }
     var pendingBatchDeleteMemos by remember { mutableStateOf<List<MemoItem>>(emptyList()) }
     var pendingCompleteMemo by remember { mutableStateOf<MemoItem?>(null) }
+    var showEveningTriageSheet by rememberSaveable { mutableStateOf(false) }
+    var eveningTriageDoneDate by remember { mutableStateOf(readEveningTriageDoneDate(context)) }
+    val eveningTriageCandidates = remember(allMemos, currentTimeMillis) {
+        selectEveningTriageCandidates(allMemos, currentTimeMillis)
+    }
+    val showEveningTriageBanner = remember(
+        currentTimeMillis,
+        eveningDigestHour,
+        eveningDigestMinute,
+        eveningTriageCandidates.size,
+        eveningTriageDoneDate
+    ) {
+        shouldShowEveningTriageBanner(
+            nowMillis = currentTimeMillis,
+            eveningHour = eveningDigestHour,
+            eveningMinute = eveningDigestMinute,
+            candidateCount = eveningTriageCandidates.size,
+            doneDateKey = eveningTriageDoneDate
+        )
+    }
 
     val handleToggleComplete: (MemoItem) -> Unit = { targetMemo ->
         val uncheckedItems = if (!targetMemo.isCompleted) {
@@ -313,6 +339,20 @@ fun HomeScreen(
                 NotificationPermissionHintBanner(
                     onOpenSettings = onOpenNotificationSettings,
                     onDismiss = onDismissNotificationBanner
+                )
+            }
+        }
+
+        // 0.5 Bedtime 30-second Evening Triage Banner (after eveningDigestHour:eveningDigestMinute)
+        if (showEveningTriageBanner) {
+            item(key = "evening_triage_banner") {
+                EveningTriageBanner(
+                    pendingCount = eveningTriageCandidates.size,
+                    onOpenTriage = { showEveningTriageSheet = true },
+                    onDismissForToday = {
+                        markEveningTriageDoneToday(context, currentTimeMillis)
+                        eveningTriageDoneDate = formatTriageDateKey(currentTimeMillis)
+                    }
                 )
             }
         }
@@ -710,6 +750,21 @@ fun HomeScreen(
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onToggleComplete(memoToComplete)
             }
+        )
+    }
+
+    if (showEveningTriageSheet) {
+        EveningTriageSheet(
+            candidates = eveningTriageCandidates,
+            currentTimeMillis = currentTimeMillis,
+            onCompleteMemo = { memo -> onToggleComplete(memo) },
+            onPostponeOneDay = { memo -> onPostponeOneDay(memo) },
+            onAllFinished = {
+                markEveningTriageDoneToday(context, currentTimeMillis)
+                eveningTriageDoneDate = formatTriageDateKey(currentTimeMillis)
+                showEveningTriageSheet = false
+            },
+            onDismiss = { showEveningTriageSheet = false }
         )
     }
 }
@@ -1353,18 +1408,19 @@ fun MemoCardContent(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.Top
                             ) {
-                                val titleAnnotated = buildAnnotatedString {
-                                    append(memo.title)
-                                    if (memo.isCompleted && memo.title.isNotEmpty()) {
-                                        addStyle(
-                                            SpanStyle(textDecoration = TextDecoration.LineThrough),
-                                            0,
-                                            memo.title.length
-                                        )
-                                    }
-                                }
+                                val reducedMotionTitle = LocalReducedMotion.current
+                                val strikeSweepProgress by animateFloatAsState(
+                                    targetValue = if (memo.isCompleted) 1f else 0f,
+                                    animationSpec = if (reducedMotionTitle) {
+                                        snap()
+                                    } else {
+                                        tween(durationMillis = 260, easing = CampusMotion.EaseOutCubic)
+                                    },
+                                    label = "memo_title_strike_${memo.id}"
+                                )
+                                val strikeColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                 Text(
-                                    text = titleAnnotated,
+                                    text = memo.title,
                                     style = EmphasizedTypography.titleMedium,
                                     color = when {
                                         memo.isCompleted -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -1376,6 +1432,20 @@ fun MemoCardContent(
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(end = 8.dp)
+                                        .drawWithContent {
+                                            drawContent()
+                                            val sweep = strikeSweepProgress
+                                            if (sweep > 0.01f) {
+                                                val lineY = size.height * 0.52f
+                                                drawLine(
+                                                    color = strikeColor,
+                                                    start = Offset(0f, lineY),
+                                                    end = Offset(size.width * sweep, lineY),
+                                                    strokeWidth = 1.6.dp.toPx(),
+                                                    cap = StrokeCap.Round
+                                                )
+                                            }
+                                        }
                                 )
 
                                 if (!memo.isCompleted && hasDeadline && (isOverdue || isUrgent24h)) {
@@ -1649,16 +1719,82 @@ fun MemoCardContent(
     }
 }
 
+internal data class MemoPreviewLine(
+    val isChecklist: Boolean,
+    val isChecked: Boolean,
+    val text: String
+)
+
+private val MARKDOWN_CHECKLIST_REGEX = Regex("""^\s*[-*+]\s*\[([ xX])\]\s*(.*)$""")
+private val INLINE_CHECKLIST_MARKERS_REGEX = Regex("""(?:\[\s*[xX ]?\s*\]|☐|☑)\s*""")
+
+internal fun parseMemoBodyPreviewLines(
+    plainContent: String,
+    maxLines: Int
+): List<MemoPreviewLine>? {
+    if (plainContent.isBlank()) return null
+    val rawLines = plainContent
+        .lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .toList()
+    if (rawLines.isEmpty()) return null
+
+    val hasAnyChecklist = rawLines.any { line ->
+        line.contains('☐') || line.contains('☑') || MARKDOWN_CHECKLIST_REGEX.matches(line)
+    }
+    if (!hasAnyChecklist) return null
+
+    return rawLines
+        .take(maxLines.coerceAtLeast(1))
+        .map { rawLine ->
+            val mdMatch = MARKDOWN_CHECKLIST_REGEX.matchEntire(rawLine)
+            when {
+                mdMatch != null -> {
+                    val mark = mdMatch.groupValues[1]
+                    val checked = mark.equals("x", ignoreCase = true)
+                    val cleaned = mdMatch.groupValues[2]
+                        .replace(INLINE_CHECKLIST_MARKERS_REGEX, "")
+                        .trim()
+                    MemoPreviewLine(isChecklist = true, isChecked = checked, text = cleaned)
+                }
+                rawLine.startsWith("☑") -> {
+                    val cleaned = rawLine.removePrefix("☑")
+                        .replace("☐", "")
+                        .replace("☑", "")
+                        .trimStart()
+                    MemoPreviewLine(isChecklist = true, isChecked = true, text = cleaned)
+                }
+                rawLine.startsWith("☐") -> {
+                    val cleaned = rawLine.removePrefix("☐")
+                        .replace("☐", "")
+                        .replace("☑", "")
+                        .trimStart()
+                    MemoPreviewLine(isChecklist = true, isChecked = false, text = cleaned)
+                }
+                else -> {
+                    val cleaned = rawLine
+                        .replace("☐", "")
+                        .replace("☑", "")
+                        .trim()
+                    MemoPreviewLine(isChecklist = false, isChecked = false, text = cleaned)
+                }
+            }
+        }
+        .filter { it.text.isNotEmpty() }
+}
+
 @Composable
 private fun MemoBodyPreview(
     plainContent: String,
     spans: List<com.example.data.model.RichStyleSpan>,
     isCompleted: Boolean
 ) {
-    val hasChecklistSymbol = remember(plainContent) {
-        plainContent.contains('☐') || plainContent.contains('☑')
+    val maxPreviewLines = if (isCompleted) 1 else 2
+    val parsedLines = remember(plainContent, maxPreviewLines) {
+        parseMemoBodyPreviewLines(plainContent, maxPreviewLines)
     }
-    if (!hasChecklistSymbol) {
+    if (parsedLines == null) {
         Text(
             text = RichTextSerializer.toAnnotatedString(
                 text = plainContent,
@@ -1667,62 +1803,41 @@ private fun MemoBodyPreview(
             ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (isCompleted) 1 else 2,
+            maxLines = maxPreviewLines,
             overflow = TextOverflow.Ellipsis
         )
         return
     }
 
-    val maxPreviewLines = if (isCompleted) 1 else 2
-    val parsedLines = remember(plainContent, maxPreviewLines) {
-        plainContent
-            .lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(maxPreviewLines)
-            .map { rawLine ->
-                when {
-                    rawLine.startsWith("☑") -> Triple(true, true, rawLine.removePrefix("☑").replace("☐", "").replace("☑", "").trimStart())
-                    rawLine.startsWith("☐") -> Triple(true, false, rawLine.removePrefix("☐").replace("☐", "").replace("☑", "").trimStart())
-                    else -> Triple(false, false, rawLine.replace("☐", "").replace("☑", "").trim())
-                }
-            }
-            .toList()
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        parsedLines.forEach { (isChecklistItem, isItemChecked, cleanedText) ->
-            if (isChecklistItem) {
+        parsedLines.forEach { line ->
+            if (line.isChecklist) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isItemChecked) {
-                            Icons.Filled.CheckBox
-                        } else {
-                            Icons.Filled.CheckBoxOutlineBlank
-                        },
-                        contentDescription = null,
-                        tint = if (isItemChecked || isCompleted) {
+                    Text(
+                        text = if (line.isChecked) "✓" else "·",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (line.isChecked || isCompleted) {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                         } else {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
-                        },
-                        modifier = Modifier.size(12.dp)
+                            MaterialTheme.colorScheme.primary
+                        }
                     )
                     Text(
-                        text = cleanedText,
+                        text = line.text,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textDecoration = if (isCompleted || isItemChecked) TextDecoration.LineThrough else null,
+                        textDecoration = if (isCompleted || line.isChecked) TextDecoration.LineThrough else null,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             } else {
                 Text(
-                    text = cleanedText,
+                    text = line.text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
@@ -1733,4 +1848,5 @@ private fun MemoBodyPreview(
         }
     }
 }
+
 

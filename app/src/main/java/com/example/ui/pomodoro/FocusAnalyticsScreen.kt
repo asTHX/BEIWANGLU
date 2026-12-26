@@ -1,7 +1,18 @@
 package com.example.ui.pomodoro
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.ui.theme.LocalReducedMotion
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -127,11 +138,22 @@ fun FocusAnalyticsScreen(
     onShowMessage: (String) -> Unit = {},
     onBack: () -> Unit
 ) {
-    BackHandler { onBack() }
-
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val extendedColors = LocalExtendedColors.current
+    val reducedMotion = LocalReducedMotion.current
+    var backSwipeProgress by remember { mutableFloatStateOf(0f) }
+
+    PredictiveBackHandler { backEvents ->
+        try {
+            backEvents.collect { event ->
+                backSwipeProgress = if (reducedMotion) 0f else event.progress.coerceIn(0f, 1f)
+            }
+            onBack()
+        } catch (_: CancellationException) {
+            backSwipeProgress = 0f
+        }
+    }
 
     val todayStartMs = remember { normalizeDayStart(System.currentTimeMillis()) }
     var selectedPeriod by rememberSaveable { mutableStateOf(AnalyticsPeriod.WEEK) }
@@ -315,9 +337,18 @@ fun FocusAnalyticsScreen(
         if (selectedDayStartMs == todayStartMs) "今日（$fmt）" else fmt
     }
 
+    val backScale = 1f - (backSwipeProgress * 0.08f)
+    val backCornerRadius = (backSwipeProgress * 28f).dp
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                scaleX = backScale
+                scaleY = backScale
+                shape = RoundedCornerShape(backCornerRadius)
+                clip = backSwipeProgress > 0.01f
+            }
             .testTag("focus_analytics_screen"),
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -397,9 +428,7 @@ fun FocusAnalyticsScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
-                    color = CampusDepth.editorialCardContainer(),
-                    border = CampusDepth.hairlineBorder(),
-                    shadowElevation = CampusDepth.cardShadowElevation(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = 0.dp
                 ) {
                     Column(
@@ -412,7 +441,6 @@ fun FocusAnalyticsScreen(
                         Surface(
                             shape = CampusShapeTokens.pill,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = CampusDepth.hairlineBorder(),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -520,17 +548,15 @@ fun FocusAnalyticsScreen(
 
                         // Asymmetric Bento KPI Grid: Hero Duration Tile + 2 Balanced Precision Sub-Tiles
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            // Top Hero Focus Minutes Bento Tile
+                            // Top Hero Focus Minutes Bento Tile (borderless M3E tonal elevation)
                             Surface(
-                                shape = MaterialTheme.shapes.medium,
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = CampusDepth.hairlineBorder(
-                                    highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                                ),
+                                shape = CampusShapeTokens.largeIncreased,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = null,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Row(
@@ -540,12 +566,12 @@ fun FocusAnalyticsScreen(
                                     ) {
                                         Text(
                                             text = "累计专注",
-                                            style = ChronoTypography.eyebrowCode,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         ChronoBadge(
                                             text = formatHoursCaption(totalMinutesInPeriod),
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                         )
                                     }
@@ -553,11 +579,30 @@ fun FocusAnalyticsScreen(
                                         verticalAlignment = Alignment.Bottom,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = "$totalMinutesInPeriod",
-                                            style = ChronoTypography.heroClock.copy(fontSize = 42.sp, lineHeight = 46.sp),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                                        AnimatedContent(
+                                            targetState = totalMinutesInPeriod,
+                                            transitionSpec = {
+                                                if (reducedMotion) {
+                                                    fadeIn(tween(80)) togetherWith fadeOut(tween(80))
+                                                } else {
+                                                    val dir = if (targetState >= initialState) 1 else -1
+                                                    (slideInVertically(tween(180)) { dir * it / 2 } + fadeIn(tween(180)))
+                                                        .togetherWith(slideOutVertically(tween(180)) { -dir * it / 2 } + fadeOut(tween(140)))
+                                                }
+                                            },
+                                            label = "analytics_total_minutes_odometer"
+                                        ) { animatedMinutes ->
+                                            Text(
+                                                text = "$animatedMinutes",
+                                                style = ChronoTypography.heroClock.copy(
+                                                    fontSize = 42.sp,
+                                                    lineHeight = 46.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = (-0.5).sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                         Text(
                                             text = "分钟",
                                             style = EmphasizedTypography.titleSmall,
@@ -572,7 +617,7 @@ fun FocusAnalyticsScreen(
                                                 "有效专注 ${periodEffectiveFocus.size} 次 · 含 $totalDistractionsInPeriod 次分心提醒"
                                             else -> "有效专注 ${periodEffectiveFocus.size} 次 · 完整达成 $completedRounds 轮"
                                         },
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -748,6 +793,10 @@ fun FocusAnalyticsScreen(
                 }
             }
         }
+        val latestSessionEndTimeText = remember(periodEffectiveFocus) {
+            val latest = periodEffectiveFocus.maxByOrNull { it.endTimeMillis } ?: return@remember null
+            SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(latest.endTimeMillis))
+        }
         FocusBriefingPreviewDialog(
             briefing = FocusBriefingData(
                 periodLabel = periodLabelText,
@@ -756,7 +805,9 @@ fun FocusAnalyticsScreen(
                 totalMinutes = totalMinutesInPeriod,
                 completedRounds = completedRounds,
                 completedTodosCount = completedTodosCountInPeriod,
-                topCategories = categorySlices.take(3)
+                topCategories = categorySlices.take(3),
+                effectiveSessionCount = periodEffectiveFocus.size,
+                latestSessionEndTimeText = latestSessionEndTimeText
             ),
             onShowMessage = onShowMessage,
             onDismiss = { showBriefingDialog = false }

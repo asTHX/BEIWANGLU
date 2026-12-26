@@ -37,31 +37,33 @@ enum class AiProviderPreset(
         defaultModel = "qwen-plus",
         subtitle = "阿里云百炼兼容端点"
     ),
-    SILICONFLOW(
-        id = "SILICONFLOW",
-        displayName = "硅基流动",
-        defaultBaseUrl = "https://api.siliconflow.cn/v1",
-        defaultModel = "Qwen/Qwen2.5-72B-Instruct",
-        subtitle = "聚合国内开源模型"
+    GEMINI(
+        id = "GEMINI",
+        displayName = "Gemini",
+        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+        defaultModel = "gemini-2.5-flash",
+        subtitle = "Google OpenAI 兼容端点"
     ),
-    KIMI(
-        id = "KIMI",
-        displayName = "Kimi",
-        defaultBaseUrl = "https://api.moonshot.cn/v1",
-        defaultModel = "moonshot-v1-8k",
-        subtitle = "月之暗面长文本模型"
+    OPENAI(
+        id = "OPENAI",
+        displayName = "OpenAI",
+        defaultBaseUrl = "https://api.openai.com/v1",
+        defaultModel = "gpt-4o-mini",
+        subtitle = "OpenAI 官方标准接口"
     ),
     CUSTOM(
         id = "CUSTOM",
         displayName = "自定义",
         defaultBaseUrl = "",
         defaultModel = "",
-        subtitle = "兼容 OpenAI / OneAPI / Gemini 端点"
+        subtitle = "兼容 OpenAI / OneAPI / 中转站端点"
     );
 
     companion object {
-        fun fromId(id: String?): AiProviderPreset =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DEEPSEEK
+        fun fromId(id: String?): AiProviderPreset {
+            if (id.isNullOrBlank()) return DEEPSEEK
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CUSTOM
+        }
 
         fun isPresetDefaultBaseUrl(url: String): Boolean {
             val trimmed = url.trim().trimEnd('/')
@@ -164,6 +166,155 @@ object CustomAiClient {
             "$trimmed/chat/completions"
         }
         return Result.success(endpoint)
+    }
+
+    fun normalizeModelsEndpoint(baseUrl: String): Result<String> {
+        val trimmed = baseUrl.trim().trimEnd('/')
+        if (trimmed.isEmpty()) {
+            return Result.failure(IllegalArgumentException("请先填写接口 Base URL"))
+        }
+        if (!trimmed.startsWith("https://", ignoreCase = true)) {
+            return Result.failure(IllegalArgumentException("出于安全限制，接口地址仅支持 HTTPS 协议（请以 https:// 开头）"))
+        }
+        val base = when {
+            trimmed.endsWith("/chat/completions", ignoreCase = true) ->
+                trimmed.dropLast("/chat/completions".length).trimEnd('/')
+            trimmed.endsWith("/models", ignoreCase = true) ->
+                trimmed.dropLast("/models".length).trimEnd('/')
+            else -> trimmed
+        }
+        return Result.success("$base/models")
+    }
+
+    fun parseModelIdsFromJson(rawJson: String): List<String> {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val root = JSONObject(trimmed)
+        val array = root.optJSONArray("data") ?: root.optJSONArray("models") ?: return emptyList()
+        val seen = LinkedHashSet<String>()
+        for (i in 0 until array.length()) {
+            val item = array.opt(i)
+            val rawId = when (item) {
+                is JSONObject -> item.optString("id").ifBlank { item.optString("name") }
+                is String -> item
+                else -> ""
+            }.trim()
+            if (rawId.isEmpty()) continue
+            val normalizedId = rawId.removePrefix("models/").trim()
+            if (normalizedId.isNotEmpty()) {
+                seen.add(normalizedId)
+            }
+        }
+        return seen.toList()
+    }
+
+    private val NON_CHAT_MODEL_TOKENS = listOf(
+        "embedding",
+        "embed",
+        "tts",
+        "whisper",
+        "dall-e",
+        "imagen",
+        "moderation",
+        "rerank",
+        "audio",
+        "realtime",
+        "transcribe",
+        "veo",
+        "aqa",
+        "babbage",
+        "davinci",
+        "omni-moderation",
+        "text-moderation",
+        "speech",
+        "sora",
+        "wanx",
+        "paraformer",
+        "cosyvoice",
+        "sambert"
+    )
+
+    fun isLikelyChatModel(modelId: String): Boolean {
+        val lower = modelId.trim().lowercase(Locale.US)
+        if (lower.isEmpty()) return false
+        return NON_CHAT_MODEL_TOKENS.none { token -> lower.contains(token) }
+    }
+
+    fun sortModelsForProvider(models: List<String>, preset: AiProviderPreset): List<String> {
+        val priorityList = when (preset) {
+            AiProviderPreset.DEEPSEEK -> listOf("deepseek-chat", "deepseek-reasoner")
+            AiProviderPreset.QWEN -> listOf("qwen-plus", "qwen-max", "qwen-turbo", "qwen-long", "qwen2.5-72b-instruct")
+            AiProviderPreset.GEMINI -> listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash")
+            AiProviderPreset.OPENAI -> listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o4-mini", "o3-mini")
+            AiProviderPreset.CUSTOM -> emptyList()
+        }
+        return models.sortedWith(
+            compareBy<String> { id ->
+                val exactIdx = priorityList.indexOfFirst { it.equals(id, ignoreCase = true) }
+                if (exactIdx >= 0) exactIdx else Int.MAX_VALUE
+            }.thenBy { id ->
+                val prefixIdx = priorityList.indexOfFirst { id.startsWith(it, ignoreCase = true) }
+                if (prefixIdx >= 0) prefixIdx else Int.MAX_VALUE
+            }.thenBy { it.lowercase(Locale.US) }
+        )
+    }
+
+    suspend fun fetchAvailableModels(
+        baseUrl: String,
+        apiKey: String
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        if (cleanKey.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key 再拉取模型列表"))
+        }
+        val endpoint = normalizeModelsEndpoint(baseUrl).getOrElse {
+            return@withContext Result.failure(it)
+        }
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = 20_000
+                doInput = true
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Authorization", "Bearer $cleanKey")
+            }
+            val statusCode = connection.responseCode
+            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.let { input ->
+                BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { it.readText() }
+            }.orEmpty()
+
+            when {
+                statusCode in 200..299 -> {
+                    val models = runCatching { parseModelIdsFromJson(body) }.getOrDefault(emptyList())
+                    if (models.isEmpty()) {
+                        Result.failure(IllegalStateException("该服务商未返回可用模型列表，可手动输入模型名称"))
+                    } else {
+                        Result.success(models)
+                    }
+                }
+                statusCode == 401 || statusCode == 403 -> {
+                    Result.failure(IllegalStateException("API Key 无效或无权限（$statusCode），请核对后重试"))
+                }
+                statusCode == 404 || statusCode == 405 -> {
+                    Result.failure(IllegalStateException("该服务商暂不支持自动拉取模型列表，可手动输入模型名称"))
+                }
+                else -> {
+                    Result.failure(IllegalStateException(mapHttpError(statusCode, body)))
+                }
+            }
+        } catch (_: SocketTimeoutException) {
+            Result.failure(IllegalStateException("拉取模型超时，请检查网络或手动输入模型名称"))
+        } catch (_: UnknownHostException) {
+            Result.failure(IllegalStateException("无法连接服务器，请检查网络连接或核对 Base URL"))
+        } catch (e: Exception) {
+            val reason = e.localizedMessage?.take(80) ?: "网络连接异常"
+            Result.failure(IllegalStateException("拉取失败：$reason"))
+        } finally {
+            connection?.disconnect()
+        }
     }
 
     /**

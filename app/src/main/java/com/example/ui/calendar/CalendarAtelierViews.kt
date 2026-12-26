@@ -144,10 +144,10 @@ internal fun MonthCalendarGrid(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("calendar_month_grid"),
-        shape = MaterialTheme.shapes.large,
-        color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(),
+        shape = CampusShapeTokens.largeIncreased,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = null,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         HorizontalPager(

@@ -329,6 +329,29 @@ class MemoRepository(
         }
     }
 
+    suspend fun syncFocusedMinutesFromEngine(memoId: String, deltaMinutes: Int): Result<Unit> = runCatching {
+        if (memoId.isBlank() || deltaMinutes <= 0) return@runCatching
+        val uid = requireUserId()
+        if (isLocalMode(uid)) {
+            checkNotNull(localStore).applyFocusedMinutesInMemory(memoId, deltaMinutes)
+            return@runCatching
+        }
+        val docRef = requireDb().collection("users").document(uid).collection("memos").document(memoId)
+        try {
+            docRef.update(
+                mapOf(
+                    "focusedMinutes" to FieldValue.increment(deltaMinutes.toLong()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            throw e
+        }
+    }
+
     suspend fun deleteMemo(memoId: String): Result<Unit> = runCatching {
         val uid = requireUserId()
         if (isLocalMode(uid)) {

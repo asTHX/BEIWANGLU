@@ -92,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.CategoryTag
@@ -532,24 +533,14 @@ fun RichTextMemoEditorSheet(
         onDismiss()
     }
 
-    val immersiveFullscreen = LocalImmersiveFullscreen.current
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false
-        )
+    BackHandler(onBack = onDismiss)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(50f),
+        color = MaterialTheme.colorScheme.surface
     ) {
-        SyncDialogImmersiveSystemBars(enabled = immersiveFullscreen)
-        BackHandler(onBack = onDismiss)
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
                 // 1. Pinned Serene Atelier Header (never scrolls away while writing)
                 Column(
                     modifier = Modifier
@@ -1553,7 +1544,7 @@ fun RichTextMemoEditorSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(80.dp))
+                    Spacer(modifier = Modifier.height(96.dp))
                 }
 
                 // 3. Pinned Keyboard-Safe Formatting & Attachment Dock
@@ -1628,7 +1619,6 @@ fun RichTextMemoEditorSheet(
                         )
                     }
                 )
-            }
         }
     }
 

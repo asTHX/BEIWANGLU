@@ -196,6 +196,7 @@ class AiAssistantRepository(
             2. 缺省字段处理：用户未提及的可选字段请省略或设为 null，切勿编造；尤其在 UPDATE_MEMO_META 中只填写确实要变更的字段。
             3. 引用真实 ID：涉及已有任务时，memoId 必须严格匹配上下文中的 [id=...]；若上下文中找不到该任务，请在 reply 中说明，不要捏造 ID。
             4. 绝对禁止的危险操作：严禁提出删除备忘、清空已完成、覆写正文或修改应用全局设置（主题/沉浸式/备份等）的动作。若用户要求此类操作，请在 reply 中温和提示用户前往对应页面手动确认，且 actions 不包含任何危险项。
+            5. 回复纯净规范：在 reply 字段给用户阅读的自然语言回复中，严禁出现任何 [id=...] 或内部 UUID 标识，也不要输出复杂 Markdown 表格；直接提及任务名称即可。
         """.trimIndent()
 
         return buildString {
@@ -235,7 +236,7 @@ class AiAssistantRepository(
 
         if (rootObj == null) {
             return AiAssistantResponse(
-                reply = stripMarkdownFenceMarkers(cleanedRaw),
+                reply = sanitizeAiReplyText(stripMarkdownFenceMarkers(cleanedRaw)),
                 actions = emptyList(),
                 rawText = rawText,
                 usedPlainTextFallback = true
@@ -251,13 +252,15 @@ class AiAssistantRepository(
         val actionsArray = rootObj.optJSONArray("actions")
         val parsedActions = parseActionsArray(actionsArray, existingMemos)
 
-        val finalReply = rawReply.trim().ifEmpty {
-            if (parsedActions.isNotEmpty()) {
-                "已为你整理好 ${parsedActions.size} 项待确认操作，请核对后执行。"
-            } else {
-                stripMarkdownFenceMarkers(cleanedRaw)
+        val finalReply = sanitizeAiReplyText(
+            rawReply.trim().ifEmpty {
+                if (parsedActions.isNotEmpty()) {
+                    "已为你整理好 ${parsedActions.size} 项待确认操作，请核对后执行。"
+                } else {
+                    stripMarkdownFenceMarkers(cleanedRaw)
+                }
             }
-        }
+        )
 
         return AiAssistantResponse(
             reply = finalReply,
@@ -535,6 +538,15 @@ class AiAssistantRepository(
             "EXPORT_BACKUP",
             "RESET_APP"
         )
+
+        private val LEAKED_MEMO_ID_TAG_REGEX = Regex("""\[id=[^\]]+\]\s*""")
+
+        fun sanitizeAiReplyText(text: String): String {
+            return text
+                .replace(LEAKED_MEMO_ID_TAG_REGEX, "")
+                .replace(Regex("""[ \t]{2,}"""), " ")
+                .trim()
+        }
 
         fun stripThinkBlocks(text: String): String =
             text.replace(Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE), "")

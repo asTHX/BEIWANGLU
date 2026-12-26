@@ -19,11 +19,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -68,8 +72,11 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ContentPasteSearch
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
@@ -120,6 +127,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -133,6 +141,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -167,6 +176,7 @@ import com.example.ui.assistant.AiAssistantViewModel
 import com.example.ui.assistant.KeepAliveAndAiScreen
 import com.example.ui.assistant.QuickShareDdlExtractSheet
 import com.example.ui.calendar.CalendarScreen
+import com.example.ui.components.atelierPressScale
 import com.example.ui.editor.RichTextMemoEditorSheet
 import com.example.ui.home.HomeScreen
 import com.example.ui.pomodoro.BoundMemoFocusCompletionBar
@@ -609,6 +619,11 @@ fun AuthenticatedCampusDDLApp(
     LaunchedEffect(appPreferences.memoSortOrder) {
         viewModel.setMemoSortOrder(appPreferences.memoSortOrder)
     }
+    LaunchedEffect(viewModel, pomodoroViewModel) {
+        pomodoroViewModel.memoFocusAccumulated.collect { (memoId, deltaMinutes) ->
+            viewModel.syncFocusedMinutesFromPomodoro(memoId, deltaMinutes)
+        }
+    }
 
     val memosState by viewModel.memosState.collectAsStateWithLifecycle()
     val categories by viewModel.categoriesState.collectAsStateWithLifecycle()
@@ -841,6 +856,33 @@ fun AuthenticatedCampusDDLApp(
             editorUseExactSlotTime = false
             isEditorOpen = true
         }
+        var showFabQuickTools by remember { mutableStateOf(false) }
+        val markFabAiHintSeen = {
+            if (!appPreferences.hasSeenFabAiHint) {
+                onUpdateAppPreferences(appPreferences.copy(hasSeenFabAiHint = true))
+            }
+        }
+        val showFabTooltip = widthClass.isCompact &&
+            currentTab == MainNavTab.HOME &&
+            allMemos.isNotEmpty() &&
+            !appPreferences.hasSeenFabAiHint &&
+            !isFocusImmersiveChromeHidden &&
+            !showFabQuickTools &&
+            !isEditorOpen &&
+            !showSettingsSheet &&
+            !showAiAssistantSheet &&
+            !showPermissionGuide &&
+            !showPaletteDialog &&
+            !showWeekCalibrateDialog &&
+            !isImmersivePomodoroOpen &&
+            !showFocusAnalytics
+
+        LaunchedEffect(showFabTooltip) {
+            if (showFabTooltip) {
+                delay(3200L)
+                markFabAiHintSeen()
+            }
+        }
 
         CompositionLocalProvider(LocalWidthClass provides widthClass) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -855,7 +897,10 @@ fun AuthenticatedCampusDDLApp(
                                 currentTab = currentTab,
                                 onSelectTab = navigateToTab,
                                 onNewMemo = openNewMemoEditor,
-                                onOpenAiAssistant = { openAiAssistant(AiAssistantMode.QUICK_ACTION) }
+                                onOpenAiAssistant = {
+                                    markFabAiHintSeen()
+                                    openAiAssistant(AiAssistantMode.QUICK_ACTION)
+                                }
                             )
                         }
 
@@ -904,7 +949,14 @@ fun AuthenticatedCampusDDLApp(
                                             pomodoroViewModel = pomodoroViewModel,
                                             onSelectTab = navigateToTab,
                                             onNewMemo = openNewMemoEditor,
-                                            onOpenAiAssistant = { openAiAssistant(AiAssistantMode.QUICK_ACTION) }
+                                            onOpenAiAssistant = {
+                                                markFabAiHintSeen()
+                                                openAiAssistant(AiAssistantMode.QUICK_ACTION)
+                                            },
+                                            onOpenFabQuickTools = {
+                                                markFabAiHintSeen()
+                                                showFabQuickTools = true
+                                            }
                                         )
                                     }
                                 }
@@ -912,7 +964,15 @@ fun AuthenticatedCampusDDLApp(
                             snackbarHost = {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(
+                                            bottom = if (widthClass.isCompact && !isFocusImmersiveChromeHidden) {
+                                                12.dp
+                                            } else {
+                                                16.dp
+                                            }
+                                        )
                                 ) {
                                     AtelierSnackbarHost(hostState = pomodoroSnackbarHostState)
                                     AtelierSnackbarHost(hostState = memoSnackbarHostState)
@@ -1097,6 +1157,134 @@ fun AuthenticatedCampusDDLApp(
                 }
             }
 
+            // One-shot M3E discovery tooltip bubble above the '+' FAB
+            AnimatedVisibility(
+                visible = showFabTooltip,
+                enter = fadeIn(tween(if (reducedMotion) 1 else 220)) +
+                    slideInVertically(tween(if (reducedMotion) 1 else 220)) { it / 2 },
+                exit = fadeOut(tween(if (reducedMotion) 1 else 180)),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 86.dp)
+                    .zIndex(20f)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { markFabAiHintSeen() }
+                        .testTag("fab_ai_hint_tooltip")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "长按 + 或上滑，直呼 AI 与快捷工具",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+
+            // Upward-drag '+' quick tools scrim + 3 spring-expanded M3E capsule buttons
+            AnimatedVisibility(
+                visible = showFabQuickTools,
+                enter = fadeIn(tween(if (reducedMotion) 1 else 180)),
+                exit = fadeOut(tween(if (reducedMotion) 1 else 140)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(30f)
+            ) {
+                BackHandler { showFabQuickTools = false }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { showFabQuickTools = false }
+                        )
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .navigationBarsPadding()
+                            .padding(end = 16.dp, bottom = 88.dp)
+                    ) {
+                        val capsuleEnter = if (reducedMotion) {
+                            fadeIn(tween(1))
+                        } else {
+                            fadeIn(tween(180)) + scaleIn(
+                                initialScale = 0.86f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            )
+                        }
+                        AnimatedVisibility(visible = showFabQuickTools, enter = capsuleEnter, exit = fadeOut(tween(100))) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                FabQuickToolCapsule(
+                                    label = "阶段拆解",
+                                    icon = Icons.Filled.Timeline,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    testTag = "fab_quick_stage_breakdown",
+                                    onClick = {
+                                        showFabQuickTools = false
+                                        navigateToTab(MainNavTab.ASSISTANT)
+                                        openToolboxStageBreakdownTrigger += 1
+                                    }
+                                )
+                                FabQuickToolCapsule(
+                                    label = "通知提取",
+                                    icon = Icons.Outlined.ContentPasteSearch,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    testTag = "fab_quick_notice_extract",
+                                    onClick = {
+                                        showFabQuickTools = false
+                                        editingMemoId = null
+                                        openEditorWithNlp = true
+                                        editorDefaultDeadline = 0L
+                                        editorUseExactSlotTime = false
+                                        isEditorOpen = true
+                                    }
+                                )
+                                FabQuickToolCapsule(
+                                    label = "AI 速记",
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    testTag = "fab_quick_ai_note",
+                                    onClick = {
+                                        showFabQuickTools = false
+                                        openAiAssistant(AiAssistantMode.QUICK_ACTION)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
         if (isEditorOpen) {
                 RichTextMemoEditorSheet(
                     initialMemo = editingMemo,
@@ -1249,6 +1437,20 @@ fun AuthenticatedCampusDDLApp(
                         }
                         onSyncSystemBars()
                     },
+                    onOpenMemo = { memo ->
+                        showAiAssistantSheet = false
+                        editingMemoId = memo.id
+                        editorDefaultDeadline = memo.deadlineMillis
+                        editorUseExactSlotTime = false
+                        isEditorOpen = true
+                        onSyncSystemBars()
+                    },
+                    onFocusMemo = { memo ->
+                        showAiAssistantSheet = false
+                        pomodoroViewModel.bindMemoTask(memo)
+                        navigateToTab(MainNavTab.POMODORO)
+                        onSyncSystemBars()
+                    },
                     onDismiss = {
                         showAiAssistantSheet = false
                         onSyncSystemBars()
@@ -1351,6 +1553,43 @@ fun AuthenticatedCampusDDLApp(
                     }
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "当前教学周",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                AnimatedContent(
+                                    targetState = currentWeekNum,
+                                    transitionSpec = {
+                                        if (reducedMotion) {
+                                            fadeIn(tween(1)) togetherWith fadeOut(tween(1))
+                                        } else {
+                                            val dir = if (targetState >= initialState) 1 else -1
+                                            (slideInVertically(tween(180)) { dir * it / 2 } + fadeIn(tween(180))) togetherWith
+                                                (slideOutVertically(tween(150)) { -dir * it / 2 } + fadeOut(tween(150)))
+                                        }
+                                    },
+                                    label = "week_calibrate_odometer"
+                                ) { weekValue ->
+                                    Text(
+                                        text = "第 $weekValue 周",
+                                        style = EmphasizedTypography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                         Text(
                             text = "选择本周对应的学校教学周次，日历与新建备忘将自动换算所有日期的教学周：",
                             style = MaterialTheme.typography.bodySmall,
@@ -1556,18 +1795,34 @@ private fun WeChatStyleMessagePopupBanner(
  * and 48.dp pill action button for instant "撤销" undo affordances.
  */
 @Composable
-internal fun AtelierSnackbarHost(hostState: SnackbarHostState) {
+internal fun AtelierSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier
+) {
+    val isDark = CampusDepth.isDarkTheme()
     SnackbarHost(
         hostState = hostState,
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+        modifier = modifier
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .widthIn(max = 520.dp)
     ) { snackbarData ->
         Surface(
-            shape = CampusShapeTokens.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = CampusDepth.hairlineBorder(emphasis = true),
+            shape = CampusShapeTokens.largeIncreased,
+            color = if (isDark) {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            } else {
+                MaterialTheme.colorScheme.inverseSurface
+            },
+            contentColor = if (isDark) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.inverseOnSurface
+            },
+            border = if (isDark) {
+                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+            } else {
+                null
+            },
             shadowElevation = CampusDepth.floatingShadowElevation(),
             tonalElevation = 0.dp,
             modifier = Modifier
@@ -1589,7 +1844,11 @@ internal fun AtelierSnackbarHost(hostState: SnackbarHostState) {
                 Text(
                     text = snackbarData.visuals.message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (isDark) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.inverseOnSurface
+                    },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -1607,7 +1866,11 @@ internal fun AtelierSnackbarHost(hostState: SnackbarHostState) {
                         Text(
                             text = actionLabel,
                             style = EmphasizedTypography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            color = if (isDark) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.inversePrimary
+                            }
                         )
                     }
                 }
@@ -1615,3 +1878,50 @@ internal fun AtelierSnackbarHost(hostState: SnackbarHostState) {
         }
     }
 }
+
+@Composable
+private fun FabQuickToolCapsule(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    containerColor: Color,
+    contentColor: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .atelierPressScale(interactionSource = interactionSource, pressedScale = 0.96f)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick
+            )
+            .testTag(testTag)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = EmphasizedTypography.labelLarge,
+                color = contentColor
+            )
+        }
+    }
+}
+

@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.MemoItem
 import com.example.system.CampusAcademicHelper
 import com.example.system.MemoTimeEngine
@@ -175,7 +176,7 @@ fun CalendarScreen(
     }
 
     val listState = rememberLazyListState()
-    val headerFormat = remember { SimpleDateFormat("yyyy年MM月", Locale.CHINA) }
+    val headerFormat = remember { SimpleDateFormat("yyyy 年 MM 月", Locale.CHINA) }
     val dayDetailFormat = remember { SimpleDateFormat("MM月dd日 EEEE", Locale.CHINA) }
     val selectedAcademicBadge = remember(selectedDateMillis, academicWeekVersion) {
         CampusAcademicHelper.formatAcademicWeekBadge(context, selectedDateMillis)
@@ -193,10 +194,10 @@ fun CalendarScreen(
         item(key = "calendar_top_bar") {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                color = CampusDepth.editorialCardContainer(),
-                border = CampusDepth.hairlineBorder(),
-                shadowElevation = CampusDepth.cardShadowElevation(),
+                shape = CampusShapeTokens.largeIncreased,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = null,
+                shadowElevation = 0.dp,
                 tonalElevation = 0.dp
             ) {
                 Column(
@@ -254,9 +255,13 @@ fun CalendarScreen(
                             ) {
                                 Text(
                                     text = headerFormat.format(Date(selectedDateMillis)),
-                                    style = EmphasizedTypography.titleLarge.copy(
+                                    style = EmphasizedTypography.headlineSmall.copy(
                                         fontFamily = SpaceGroteskFontFamily,
-                                        fontFeatureSettings = "tnum"
+                                        fontSize = 24.sp,
+                                        lineHeight = 30.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.5).sp,
+                                        fontFeatureSettings = "tnum 1, zero 0"
                                     ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,

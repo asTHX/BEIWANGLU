@@ -47,3 +47,30 @@ object CampusShapeTokens {
     /** Editorial action button cluster capsule in Top Header. */
     val actionCluster: Shape = CircleShape
 }
+
+/**
+ * Material 3 Expressive (M3E) Segmented / Grouped List item shape helper:
+ * - Single item (`count <= 1`): all four corners `24.dp`
+ * - First item (`index == 0`): outer top `24.dp`, inner bottom `6.dp`
+ * - Middle item: all four corners `6.dp`
+ * - Last item (`index == count - 1`): inner top `6.dp`, outer bottom `24.dp`
+ */
+fun atelierGroupedItemShape(index: Int, count: Int): RoundedCornerShape {
+    if (count <= 1) return RoundedCornerShape(24.dp)
+    return when {
+        index <= 0 -> RoundedCornerShape(
+            topStart = 24.dp,
+            topEnd = 24.dp,
+            bottomStart = 6.dp,
+            bottomEnd = 6.dp
+        )
+        index >= count - 1 -> RoundedCornerShape(
+            topStart = 6.dp,
+            topEnd = 6.dp,
+            bottomStart = 24.dp,
+            bottomEnd = 24.dp
+        )
+        else -> RoundedCornerShape(6.dp)
+    }
+}
+

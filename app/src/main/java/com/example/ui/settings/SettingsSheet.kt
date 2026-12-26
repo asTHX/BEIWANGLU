@@ -206,7 +206,8 @@ data class AppPreferencesState(
     val dndStartMinute: Int = 0,
     val dndEndHour: Int = 7,
     val dndEndMinute: Int = 0,
-    val widgetBgStyle: WidgetBgStyle = WidgetBgStyle.SOLID
+    val widgetBgStyle: WidgetBgStyle = WidgetBgStyle.SOLID,
+    val hasSeenFabAiHint: Boolean = false
 ) {
     companion object {
         fun load(prefs: SharedPreferences): AppPreferencesState {
@@ -255,7 +256,8 @@ data class AppPreferencesState(
                 dndEndMinute = prefs.getInt("dnd_end_minute", 0).coerceIn(0, 59),
                 widgetBgStyle = WidgetBgStyle.fromId(
                     prefs.getString("widget_bg_style", WidgetBgStyle.SOLID.id)
-                )
+                ),
+                hasSeenFabAiHint = prefs.getBoolean("has_seen_fab_ai_hint", false)
             )
         }
 
@@ -295,6 +297,7 @@ data class AppPreferencesState(
                 .putInt("dnd_end_hour", state.dndEndHour.coerceIn(0, 23))
                 .putInt("dnd_end_minute", state.dndEndMinute.coerceIn(0, 59))
                 .putString("widget_bg_style", state.widgetBgStyle.id)
+                .putBoolean("has_seen_fab_ai_hint", state.hasSeenFabAiHint)
                 .apply()
         }
 
@@ -668,99 +671,101 @@ fun SettingsMenuSheet(
                                     AtelierSettingsGroupHeader(
                                         title = "外观与界面"
                                     )
-                                    AtelierSettingsGroupCard {
-                                        MinimalSettingRow(
-                                            icon = Icons.Outlined.Palette,
-                                            title = "外观与纸墨",
-                                            trailingText = when {
-                                                isDynamicActive -> "动态取色"
-                                                currentPalette == CampusPalette.CUSTOM -> "自定义"
-                                                else -> currentPalette.title
-                                            },
-                                            onClick = { activeSubPageName = SettingsSubPage.APPEARANCE.name },
-                                            testTag = "settings_dir_appearance"
-                                        )
-
-                                        AtelierSettingsHairlineDivider()
-
-                                        MinimalSettingRow(
-                                            icon = Icons.Outlined.DashboardCustomize,
-                                            title = "首页与待办",
-                                            trailingText = preferences.memoSortOrder.label.substringBefore("（"),
-                                            onClick = { activeSubPageName = SettingsSubPage.HOME_TODO.name },
-                                            testTag = "settings_dir_home_todo"
-                                        )
+                                    AtelierSettingsSegmentedGroup {
+                                        item {
+                                            MinimalSettingRow(
+                                                icon = Icons.Outlined.Palette,
+                                                title = "外观与纸墨",
+                                                trailingText = when {
+                                                    isDynamicActive -> "动态取色"
+                                                    currentPalette == CampusPalette.CUSTOM -> "自定义"
+                                                    else -> currentPalette.title
+                                                },
+                                                onClick = { activeSubPageName = SettingsSubPage.APPEARANCE.name },
+                                                testTag = "settings_dir_appearance"
+                                            )
+                                        }
+                                        item {
+                                            MinimalSettingRow(
+                                                icon = Icons.Outlined.DashboardCustomize,
+                                                title = "首页与待办",
+                                                trailingText = preferences.memoSortOrder.label.substringBefore("（"),
+                                                onClick = { activeSubPageName = SettingsSubPage.HOME_TODO.name },
+                                                testTag = "settings_dir_home_todo"
+                                            )
+                                        }
                                     }
 
                                     AtelierSettingsGroupHeader(
                                         title = "排期、提醒与智能"
                                     )
-                                    AtelierSettingsGroupCard {
-                                        MinimalSettingRow(
-                                            icon = Icons.Outlined.Notifications,
-                                            title = "提醒与通知",
-                                            trailingText = if (smartDdlConfig.enabled) "${smartDdlConfig.tiersMinutes.size} 级梯度" else "单次提醒",
-                                            onClick = { activeSubPageName = SettingsSubPage.REMINDERS.name },
-                                            testTag = "settings_dir_reminders"
-                                        )
-
-                                        AtelierSettingsHairlineDivider()
-
-                                        MinimalSettingRow(
-                                            icon = Icons.Outlined.Timer,
-                                            title = "专注与周历",
-                                            trailingText = shortWeekSummary,
-                                            onClick = { activeSubPageName = SettingsSubPage.FOCUS_CALENDAR.name },
-                                            testTag = "settings_dir_focus_calendar"
-                                        )
-
-                                        AtelierSettingsHairlineDivider()
-
-                                        MinimalSettingRow(
-                                            icon = Icons.Outlined.AutoAwesome,
-                                            title = "AI 模型与 API",
-                                            subtitle = customAiConfig.formatCompactSummary(),
-                                            subtitleColor = if (customAiConfig.isConfigured) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            onClick = { showCustomAiConfigSheet = true },
-                                            testTag = "settings_custom_ai_row"
-                                        )
+                                    AtelierSettingsSegmentedGroup {
+                                        item {
+                                            MinimalSettingRow(
+                                                icon = Icons.Outlined.Notifications,
+                                                title = "提醒与通知",
+                                                trailingText = if (smartDdlConfig.enabled) "${smartDdlConfig.tiersMinutes.size} 级梯度" else "单次提醒",
+                                                onClick = { activeSubPageName = SettingsSubPage.REMINDERS.name },
+                                                testTag = "settings_dir_reminders"
+                                            )
+                                        }
+                                        item {
+                                            MinimalSettingRow(
+                                                icon = Icons.Outlined.Timer,
+                                                title = "专注与周历",
+                                                trailingText = shortWeekSummary,
+                                                onClick = { activeSubPageName = SettingsSubPage.FOCUS_CALENDAR.name },
+                                                testTag = "settings_dir_focus_calendar"
+                                            )
+                                        }
+                                        item {
+                                            MinimalSettingRow(
+                                                icon = Icons.Outlined.AutoAwesome,
+                                                title = "AI 模型与 API",
+                                                subtitle = customAiConfig.formatCompactSummary(),
+                                                subtitleColor = if (customAiConfig.isConfigured) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                onClick = { showCustomAiConfigSheet = true },
+                                                testTag = "settings_custom_ai_row"
+                                            )
+                                        }
                                     }
 
                                     AtelierSettingsGroupHeader(
                                         title = "权限、云同步与维护"
                                     )
-                                    AtelierSettingsGroupCard {
-                                        MinimalSettingRow(
-                                            icon = Icons.Outlined.VerifiedUser,
-                                            title = "权限与小组件",
-                                            trailingText = "$readyCount/3 就绪",
-                                            trailingTextColor = if (allPermissionsReady) {
-                                                extendedColors.success
-                                            } else {
-                                                MaterialTheme.colorScheme.error
-                                            },
-                                            onClick = { activeSubPageName = SettingsSubPage.PERMISSIONS_WIDGETS.name },
-                                            testTag = "settings_dir_permissions_widgets"
-                                        )
-
-                                        AtelierSettingsHairlineDivider()
-
-                                        MinimalSettingRow(
-                                            icon = Icons.Outlined.FolderOpen,
-                                            title = "云同步与数据",
-                                            trailingText = if (isCloudConnected) "云端已连" else "待办 $pendingCount",
-                                            trailingTextColor = if (isCloudConnected) {
-                                                extendedColors.success
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            onClick = { activeSubPageName = SettingsSubPage.DATA_MAINTENANCE.name },
-                                            testTag = "settings_dir_data_maintenance"
-                                        )
+                                    AtelierSettingsSegmentedGroup {
+                                        item {
+                                            MinimalSettingRow(
+                                                icon = Icons.Outlined.VerifiedUser,
+                                                title = "权限与小组件",
+                                                trailingText = "$readyCount/3 就绪",
+                                                trailingTextColor = if (allPermissionsReady) {
+                                                    extendedColors.success
+                                                } else {
+                                                    MaterialTheme.colorScheme.error
+                                                },
+                                                onClick = { activeSubPageName = SettingsSubPage.PERMISSIONS_WIDGETS.name },
+                                                testTag = "settings_dir_permissions_widgets"
+                                            )
+                                        }
+                                        item {
+                                            MinimalSettingRow(
+                                                icon = Icons.Outlined.FolderOpen,
+                                                title = "云同步与数据",
+                                                trailingText = if (isCloudConnected) "云端已连" else "待办 $pendingCount",
+                                                trailingTextColor = if (isCloudConnected) {
+                                                    extendedColors.success
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                onClick = { activeSubPageName = SettingsSubPage.DATA_MAINTENANCE.name },
+                                                testTag = "settings_dir_data_maintenance"
+                                            )
+                                        }
                                     }
 
                                     Spacer(modifier = Modifier.height(26.dp))
@@ -1425,14 +1430,14 @@ private fun SettingsAtelierHeroSummaryCard(
     val scheme = MaterialTheme.colorScheme
     val ext = LocalExtendedColors.current
     Surface(
-        shape = CampusShapeTokens.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(emphasis = true),
-        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(CampusShapeTokens.large)
+            .clip(CampusShapeTokens.largeIncreased)
             .clickable(onClick = onOpenThemeStudio)
             .testTag("settings_hero_theme_preview_card")
     ) {

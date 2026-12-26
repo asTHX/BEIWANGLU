@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -197,7 +199,7 @@ internal fun UrgentDDLCountdownBanner(
             shape = CampusShapeTokens.largeIncreased,
             color = containerBg,
             contentColor = contentPrimary,
-            border = if (isOverdue) BorderStroke(1.dp, accentColor.copy(alpha = 0.30f)) else null,
+            border = null,
             shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
@@ -476,13 +478,18 @@ private fun HorologyDigitTile(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.Bottom
         ) {
             Text(
                 text = value,
-                style = ChronoTypography.countdownValue,
+                style = ChronoTypography.countdownValue.copy(
+                    fontSize = 28.sp,
+                    lineHeight = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp
+                ),
                 color = accentColor,
                 maxLines = 1,
                 softWrap = false
@@ -490,9 +497,9 @@ private fun HorologyDigitTile(
             Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = unit,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 2.dp),
+                modifier = Modifier.padding(bottom = 3.dp),
                 maxLines = 1,
                 softWrap = false
             )
@@ -510,10 +517,10 @@ internal fun OverdueTasksRescueCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("overdue_rescue_card"),
-        shape = MaterialTheme.shapes.medium,
+        shape = CampusShapeTokens.largeIncreased,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.28f)),
+        border = null,
         tonalElevation = 0.dp
     ) {
         Row(
@@ -705,24 +712,41 @@ internal fun TodayMinimalistHeader(
                 )
             }
 
-            ChronoBadge(
-                text = when {
-                    totalCount == 0 -> "今日清闲"
-                    pendingCount == 0 -> "全部完成 $completedCount/$totalCount"
-                    else -> "进度 $completedCount/$totalCount"
+            val badgeLabel = when {
+                totalCount == 0 -> "今日清闲"
+                pendingCount == 0 -> "全部完成 $completedCount/$totalCount"
+                else -> "进度 $completedCount/$totalCount"
+            }
+            val reducedMotionToday = LocalReducedMotion.current
+            androidx.compose.animation.AnimatedContent(
+                targetState = badgeLabel,
+                transitionSpec = {
+                    if (reducedMotionToday) {
+                        androidx.compose.animation.fadeIn(tween(80)) togetherWith androidx.compose.animation.fadeOut(tween(80))
+                    } else {
+                        (androidx.compose.animation.slideInVertically(tween(180)) { it / 2 } + androidx.compose.animation.fadeIn(tween(180)))
+                            .togetherWith(
+                                androidx.compose.animation.slideOutVertically(tween(180)) { -it / 2 } + androidx.compose.animation.fadeOut(tween(140))
+                            )
+                    }
                 },
-                containerColor = if (totalCount > 0 && pendingCount == 0) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                contentColor = if (totalCount > 0 && pendingCount == 0) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier.testTag("today_progress_badge")
-            )
+                label = "today_progress_odometer"
+            ) { animatedBadgeText ->
+                ChronoBadge(
+                    text = animatedBadgeText,
+                    containerColor = if (totalCount > 0 && pendingCount == 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = if (totalCount > 0 && pendingCount == 0) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.testTag("today_progress_badge")
+                )
+            }
         }
 
         if (totalCount > 0) {
@@ -739,13 +763,17 @@ internal fun TodayMinimalistHeader(
         }
 
         if (todayMemos.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                todayMemos.forEach { memo ->
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                todayMemos.forEachIndexed { index, memo ->
                     val catColor = parseCategoryColor(memo.category)
                     val catInk = parseCategoryInkColor(memo.category)
                     val pillText = MemoTimeEngine.formatTodayCardPill(memo, currentTimeMillis)
                     val itemPhase = MemoTimeEngine.resolvePhase(memo, currentTimeMillis)
                     val isItemOverdue = !memo.isCompleted && itemPhase == MemoLifecyclePhase.OVERDUE
+                    val groupedShape = com.example.ui.theme.atelierGroupedItemShape(
+                        index = index,
+                        count = todayMemos.size
+                    )
 
                     Surface(
                         color = if (memo.isCompleted) {
@@ -753,7 +781,7 @@ internal fun TodayMinimalistHeader(
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerLow
                         },
-                        shape = CampusShapeTokens.medium,
+                        shape = groupedShape,
                         border = if (isItemOverdue) {
                             BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.34f))
                         } else {
@@ -763,7 +791,7 @@ internal fun TodayMinimalistHeader(
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
+                            .clip(groupedShape)
                             .campusPressable(
                                 pressedScale = 0.988f,
                                 haptic = CampusHaptic.LIGHT_CLICK,

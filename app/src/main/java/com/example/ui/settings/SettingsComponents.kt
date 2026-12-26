@@ -54,6 +54,7 @@ import com.example.ui.theme.CampusSpacing
 import com.example.ui.theme.ChronoTypography
 import com.example.ui.theme.EmphasizedTypography
 import com.example.ui.theme.LocalExtendedColors
+import com.example.ui.theme.atelierGroupedItemShape
 import com.example.ui.theme.solidMutedTextOnSurface
 
 /**
@@ -109,7 +110,52 @@ internal fun AtelierSettingsGroupHeader(
 }
 
 /**
- * Grouped Atelier preference card container (`editorialCardContainer` + crisp `hairlineBorder`).
+ * Material 3 Expressive (M3E) Segmented / Grouped Card scope collecting individual setting rows
+ * rendered with outer `24.dp` / inner `6.dp` corner radii and `3.dp` breathing gaps (zero dividers).
+ */
+internal class AtelierSettingsGroupScope {
+    internal val items = mutableListOf<@Composable () -> Unit>()
+
+    fun item(content: @Composable () -> Unit) {
+        items.add(content)
+    }
+}
+
+@Composable
+internal fun AtelierSettingsSegmentedGroup(
+    modifier: Modifier = Modifier,
+    itemContainerColor: Color = CampusDepth.editorialCardContainer(),
+    block: AtelierSettingsGroupScope.() -> Unit
+) {
+    val scope = AtelierSettingsGroupScope().apply(block)
+    val count = scope.items.size
+    if (count == 0) return
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        scope.items.forEachIndexed { index, itemContent ->
+            val shape = atelierGroupedItemShape(index = index, count = count)
+            Surface(
+                shape = shape,
+                color = itemContainerColor,
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+            ) {
+                itemContent()
+            }
+        }
+    }
+}
+
+/**
+ * Single-item Atelier card container retained for standalone custom panels (`24.dp` outer corners, borderless).
  */
 @Composable
 internal fun AtelierSettingsGroupCard(
@@ -117,10 +163,10 @@ internal fun AtelierSettingsGroupCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
-        shape = CampusShapeTokens.large,
+        shape = atelierGroupedItemShape(index = 0, count = 1),
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
@@ -133,15 +179,11 @@ internal fun AtelierSettingsGroupCard(
 }
 
 /**
- * Hairline separator indented to align with setting row titles inside an [AtelierSettingsGroupCard].
+ * Legacy divider helper retained as a zero-height breathing spacer (M3E segmented cards use 3dp gaps).
  */
 @Composable
 internal fun AtelierSettingsHairlineDivider() {
-    HorizontalDivider(
-        thickness = 0.6.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.52f),
-        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
-    )
+    Spacer(modifier = Modifier.height(3.dp))
 }
 
 /**
@@ -790,27 +832,28 @@ internal fun <T> MinimalistOptionPickerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                options.forEach { option ->
+                options.forEachIndexed { index, option ->
                     val isSelected = option.value == selectedValue
+                    val optionShape = atelierGroupedItemShape(index = index, count = options.size)
 
                     Surface(
-                        shape = itemShape,
+                        shape = optionShape,
                         color = if (isSelected) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
-                            CampusDepth.editorialCardContainer()
+                            MaterialTheme.colorScheme.surfaceContainer
                         },
                         border = if (isSelected) {
                             BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
                         } else {
-                            CampusDepth.hairlineBorder()
+                            null
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 54.dp)
-                            .clip(itemShape)
+                            .clip(optionShape)
                             .campusPressable(
                                 pressedScale = 0.99f,
                                 haptic = CampusHaptic.LIGHT_CLICK,

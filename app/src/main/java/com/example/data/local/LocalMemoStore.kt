@@ -230,17 +230,31 @@ class LocalMemoStore(context: Context) {
 
     fun addFocusedMinutes(memoId: String, deltaMinutes: Int) {
         if (deltaMinutes <= 0) return
+        applyFocusedMinutesInMemory(memoId, deltaMinutes)
+        ioScope.launch {
+            roomDao.addFocusedMinutes(memoId, deltaMinutes)
+        }
+    }
+
+    /**
+     * Immediately reflects a Room-persisted focusedMinutes increment inside the in-memory StateFlow
+     * (used when PomodoroTimerEngine has already persisted to Room so Home cards update instantly
+     * without double-incrementing SQLite).
+     */
+    fun applyFocusedMinutesInMemory(memoId: String, deltaMinutes: Int) {
+        if (memoId.isBlank() || deltaMinutes <= 0) return
         val baseList = getMemosSnapshot()
+        var changed = false
         val updated = baseList.map { item ->
             if (item.id == memoId) {
+                changed = true
                 item.copy(focusedMinutes = (item.focusedMinutes + deltaMinutes).coerceAtLeast(0))
             } else {
                 item
             }
         }
-        saveMemosInternal(sortMemos(updated))
-        ioScope.launch {
-            roomDao.addFocusedMinutes(memoId, deltaMinutes)
+        if (changed) {
+            saveMemosInternal(sortMemos(updated))
         }
     }
 

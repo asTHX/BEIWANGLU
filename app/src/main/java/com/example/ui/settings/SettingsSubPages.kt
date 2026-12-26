@@ -168,30 +168,33 @@ internal fun SettingsAppearancePage(
         AtelierSettingsGroupHeader(
             title = "明暗模式与动态取色"
         )
-        AtelierSettingsGroupCard {
-            MinimalThemeModeSelector(
-                icon = Icons.Outlined.BrightnessAuto,
-                selectedMode = preferences.themeMode,
-                onSelectMode = onSelectThemeMode
-            )
-
-            if (supportsDynamicColor) {
-                AtelierSettingsHairlineDivider()
-                MinimalSettingSwitchRow(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "动态取色 (Material You)",
-                    subtitle = dynamicSubtitle,
-                    checked = preferences.useDynamicColor,
-                    onCheckedChange = onToggleDynamicColor,
-                    testTag = "settings_dynamic_color_switch"
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalThemeModeSelector(
+                    icon = Icons.Outlined.BrightnessAuto,
+                    selectedMode = preferences.themeMode,
+                    onSelectMode = onSelectThemeMode
                 )
+            }
+            if (supportsDynamicColor) {
+                item {
+                    MinimalSettingSwitchRow(
+                        icon = Icons.Outlined.AutoAwesome,
+                        title = "动态取色 (Material You)",
+                        subtitle = dynamicSubtitle,
+                        checked = preferences.useDynamicColor,
+                        onCheckedChange = onToggleDynamicColor,
+                        testTag = "settings_dynamic_color_switch"
+                    )
+                }
             }
         }
 
         AtelierSettingsGroupHeader(
             title = "纸墨护眼主题快选"
         )
-        AtelierSettingsGroupCard {
+        AtelierSettingsSegmentedGroup {
+            item {
             // Inline horizontal 6-palette + Custom swatch rail for effortless 1-tap preview & switch
             Row(
                 modifier = Modifier
@@ -279,11 +282,11 @@ internal fun SettingsAppearancePage(
                 val isCustomSelected = !preferences.useDynamicColor && currentPalette == CampusPalette.CUSTOM
                 Surface(
                     shape = CampusShapeTokens.medium,
-                    color = customScheme.surfaceContainerLow,
+                    color = customScheme.surfaceContainer,
                     border = if (isCustomSelected) {
                         BorderStroke(2.dp, customScheme.primary)
                     } else {
-                        BorderStroke(1.dp, customScheme.outlineVariant)
+                        null
                     },
                     modifier = Modifier
                         .width(104.dp)
@@ -343,55 +346,57 @@ internal fun SettingsAppearancePage(
                     }
                 }
             }
+            }
 
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.Palette,
-                title = "打开完整纸墨预览工坊",
-                subtitle = if (supportsDynamicColor && preferences.useDynamicColor) {
-                    "当前已启用动态取色（点击可预览全部纸墨色卡）"
-                } else {
-                    null
-                },
-                subtitleContent = if (supportsDynamicColor && preferences.useDynamicColor) {
-                    null
-                } else {
-                    {
-                        MinimalPaletteSubtitle(
-                            palette = currentPalette,
-                            customSeedColor = preferences.customSeedColor
-                        )
-                    }
-                },
-                onClick = onOpenPalettePicker,
-                testTag = "settings_palette_row"
-            )
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.Palette,
+                    title = "打开完整纸墨预览工坊",
+                    subtitle = if (supportsDynamicColor && preferences.useDynamicColor) {
+                        "当前已启用动态取色（点击可预览全部纸墨色卡）"
+                    } else {
+                        null
+                    },
+                    subtitleContent = if (supportsDynamicColor && preferences.useDynamicColor) {
+                        null
+                    } else {
+                        {
+                            MinimalPaletteSubtitle(
+                                palette = currentPalette,
+                                customSeedColor = preferences.customSeedColor
+                            )
+                        }
+                    },
+                    onClick = onOpenPalettePicker,
+                    testTag = "settings_palette_row"
+                )
+            }
         }
 
         AtelierSettingsGroupHeader(
             title = "屏幕显示与密度"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.Fullscreen,
-                title = "沉浸式全屏",
-                subtitle = "每次进入应用自动隐藏顶部状态栏与底部系统导航栏（边缘滑动可临时呼出）",
-                checked = preferences.immersiveFullscreen,
-                onCheckedChange = onToggleImmersiveFullscreen,
-                testTag = "settings_immersive_fullscreen_switch"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.ViewAgenda,
-                title = "紧凑卡片列表",
-                subtitle = "缩小卡片留白，同屏展示更多待办",
-                checked = preferences.compactCardMode,
-                onCheckedChange = onToggleCompactCard,
-                testTag = "settings_compact_card_switch"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.Fullscreen,
+                    title = "沉浸式全屏",
+                    subtitle = "每次进入应用自动隐藏顶部状态栏与底部系统导航栏（边缘滑动可临时呼出）",
+                    checked = preferences.immersiveFullscreen,
+                    onCheckedChange = onToggleImmersiveFullscreen,
+                    testTag = "settings_immersive_fullscreen_switch"
+                )
+            }
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.ViewAgenda,
+                    title = "紧凑卡片列表",
+                    subtitle = "缩小卡片留白，同屏展示更多待办",
+                    checked = preferences.compactCardMode,
+                    onCheckedChange = onToggleCompactCard,
+                    testTag = "settings_compact_card_switch"
+                )
+            }
         }
     }
 }
@@ -415,149 +420,147 @@ internal fun SettingsHomeTodoPage(
         AtelierSettingsGroupHeader(
             title = "新建待办默认值"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingRow(
-                icon = Icons.Outlined.Schedule,
-                title = "新建默认截止时间",
-                subtitle = "$defaultDueTimeText · 今日已过则自动顺延至明日",
-                tabularSubtitle = true,
-                onClick = onOpenDefaultDueTimePicker,
-                testTag = "settings_default_due_time_row"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.Label,
-                title = "新建默认分类",
-                subtitle = resolvedDefaultCategoryLabel,
-                onClick = onOpenDefaultCategoryPicker,
-                testTag = "settings_default_category_row"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.Alarm,
-                title = "新建默认加入倒计时",
-                subtitle = "带截止时间的任务自动参与倒计时",
-                checked = preferences.defaultShowInCountdown,
-                onCheckedChange = {
-                    onUpdatePreferences(preferences.copy(defaultShowInCountdown = it))
-                },
-                testTag = "settings_default_show_in_countdown_switch"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.Schedule,
+                    title = "新建默认截止时间",
+                    subtitle = "$defaultDueTimeText · 今日已过则自动顺延至明日",
+                    tabularSubtitle = true,
+                    onClick = onOpenDefaultDueTimePicker,
+                    testTag = "settings_default_due_time_row"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.Label,
+                    title = "新建默认分类",
+                    subtitle = resolvedDefaultCategoryLabel,
+                    onClick = onOpenDefaultCategoryPicker,
+                    testTag = "settings_default_category_row"
+                )
+            }
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.Alarm,
+                    title = "新建默认加入倒计时",
+                    subtitle = "带截止时间的任务自动参与倒计时",
+                    checked = preferences.defaultShowInCountdown,
+                    onCheckedChange = {
+                        onUpdatePreferences(preferences.copy(defaultShowInCountdown = it))
+                    },
+                    testTag = "settings_default_show_in_countdown_switch"
+                )
+            }
         }
 
         AtelierSettingsGroupHeader(
             title = "首页显隐与默认筛选"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingRow(
-                icon = Icons.AutoMirrored.Outlined.Sort,
-                title = "列表排序规则",
-                subtitle = preferences.memoSortOrder.label,
-                onClick = onOpenSortOrderPicker,
-                testTag = "settings_sort_order_row"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            AtelierInlineSegmentedChoiceRow(
-                icon = Icons.Outlined.FilterList,
-                title = "首页默认筛选",
-                subtitle = "仅决定每次打开应用时的默认视图，不影响手动切换筛选",
-                options = HomeStatusFilterDefault.entries.map { it to it.label },
-                selected = preferences.defaultHomeStatusFilter,
-                onSelect = { chosen ->
-                    onUpdatePreferences(preferences.copy(defaultHomeStatusFilter = chosen))
-                },
-                testTagPrefix = "settings_home_status_filter"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.DashboardCustomize,
-                title = "显示顶部 DDL 雷达卡",
-                subtitle = "关闭后隐藏顶部雷达卡与合并逾期条，主列表仍保留全部事项",
-                checked = preferences.showHomeRadarCard,
-                onCheckedChange = { enabled ->
-                    onUpdatePreferences(
-                        preferences.copy(
-                            showHomeRadarCard = enabled,
-                            showCountdownBannerOnHome = enabled
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingRow(
+                    icon = Icons.AutoMirrored.Outlined.Sort,
+                    title = "列表排序规则",
+                    subtitle = preferences.memoSortOrder.label,
+                    onClick = onOpenSortOrderPicker,
+                    testTag = "settings_sort_order_row"
+                )
+            }
+            item {
+                AtelierInlineSegmentedChoiceRow(
+                    icon = Icons.Outlined.FilterList,
+                    title = "首页默认筛选",
+                    subtitle = "仅决定每次打开应用时的默认视图，不影响手动切换筛选",
+                    options = HomeStatusFilterDefault.entries.map { it to it.label },
+                    selected = preferences.defaultHomeStatusFilter,
+                    onSelect = { chosen ->
+                        onUpdatePreferences(preferences.copy(defaultHomeStatusFilter = chosen))
+                    },
+                    testTagPrefix = "settings_home_status_filter"
+                )
+            }
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.DashboardCustomize,
+                    title = "显示顶部 DDL 雷达卡",
+                    subtitle = "关闭后隐藏顶部雷达卡与合并逾期条，主列表仍保留全部事项",
+                    checked = preferences.showHomeRadarCard,
+                    onCheckedChange = { enabled ->
+                        onUpdatePreferences(
+                            preferences.copy(
+                                showHomeRadarCard = enabled,
+                                showCountdownBannerOnHome = enabled
+                            )
                         )
-                    )
-                },
-                testTag = "settings_show_home_radar_card_switch"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.EventAvailable,
-                title = "显示首页「今日待办」卡片",
-                subtitle = "聚合展示当天待推进任务与进度",
-                checked = preferences.showTodayTodoCardOnHome,
-                onCheckedChange = {
-                    onUpdatePreferences(preferences.copy(showTodayTodoCardOnHome = it))
-                },
-                testTag = "settings_show_today_card_switch"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.WarningAmber,
-                title = "显示逾期顺延预警",
-                subtitle = "雷达卡开启时，任务过期提示一键顺延至明天",
-                checked = preferences.showOverdueRescueBannerOnHome,
-                onCheckedChange = {
-                    onUpdatePreferences(preferences.copy(showOverdueRescueBannerOnHome = it))
-                },
-                testTag = "settings_show_overdue_banner_switch"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.UnfoldLess,
-                title = "默认折叠阶段计划",
-                subtitle = "每次打开应用时先收起阶段计划卡片，点击标题仍可展开",
-                checked = preferences.collapseHomeMilestonesByDefault,
-                onCheckedChange = {
-                    onUpdatePreferences(preferences.copy(collapseHomeMilestonesByDefault = it))
-                },
-                testTag = "settings_collapse_milestones_switch"
-            )
+                    },
+                    testTag = "settings_show_home_radar_card_switch"
+                )
+            }
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.EventAvailable,
+                    title = "显示首页「今日待办」卡片",
+                    subtitle = "聚合展示当天待推进任务与进度",
+                    checked = preferences.showTodayTodoCardOnHome,
+                    onCheckedChange = {
+                        onUpdatePreferences(preferences.copy(showTodayTodoCardOnHome = it))
+                    },
+                    testTag = "settings_show_today_card_switch"
+                )
+            }
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.WarningAmber,
+                    title = "显示逾期顺延预警",
+                    subtitle = "雷达卡开启时，任务过期提示一键顺延至明天",
+                    checked = preferences.showOverdueRescueBannerOnHome,
+                    onCheckedChange = {
+                        onUpdatePreferences(preferences.copy(showOverdueRescueBannerOnHome = it))
+                    },
+                    testTag = "settings_show_overdue_banner_switch"
+                )
+            }
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.UnfoldLess,
+                    title = "默认折叠阶段计划",
+                    subtitle = "每次打开应用时先收起阶段计划卡片，点击标题仍可展开",
+                    checked = preferences.collapseHomeMilestonesByDefault,
+                    onCheckedChange = {
+                        onUpdatePreferences(preferences.copy(collapseHomeMilestonesByDefault = it))
+                    },
+                    testTag = "settings_collapse_milestones_switch"
+                )
+            }
         }
 
         AtelierSettingsGroupHeader(
             title = "勾选与打卡行为"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.CheckBox,
-                title = "完成前二次确认",
-                subtitle = "关闭后点圆点或右滑直接完成，并弹出撤销提示",
-                checked = preferences.confirmBeforeComplete,
-                onCheckedChange = {
-                    onUpdatePreferences(preferences.copy(confirmBeforeComplete = it))
-                },
-                testTag = "settings_confirm_before_complete_switch"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.TaskAlt,
-                title = "每日任务需手动打卡",
-                subtitle = "开启后未按时勾选将标记为逾期",
-                checked = preferences.requireManualCheckForDaily,
-                onCheckedChange = onToggleRequireManualCheckDaily,
-                testTag = "settings_require_manual_check_daily_switch"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.CheckBox,
+                    title = "完成前二次确认",
+                    subtitle = "关闭后点圆点或右滑直接完成，并弹出撤销提示",
+                    checked = preferences.confirmBeforeComplete,
+                    onCheckedChange = {
+                        onUpdatePreferences(preferences.copy(confirmBeforeComplete = it))
+                    },
+                    testTag = "settings_confirm_before_complete_switch"
+                )
+            }
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.TaskAlt,
+                    title = "每日任务需手动打卡",
+                    subtitle = "开启后未按时勾选将标记为逾期",
+                    checked = preferences.requireManualCheckForDaily,
+                    onCheckedChange = onToggleRequireManualCheckDaily,
+                    testTag = "settings_require_manual_check_daily_switch"
+                )
+            }
         }
     }
 }
@@ -616,59 +619,58 @@ internal fun SettingsRemindersPage(
         AtelierSettingsGroupHeader(
             title = "DDL 多级梯度与新建默认"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingRow(
-                icon = Icons.Outlined.Alarm,
-                title = "DDL 智能梯度提醒",
-                subtitle = if (smartDdlConfig.enabled) {
-                    smartDdlConfig.formatCompactSummary()
-                } else {
-                    "已关闭"
-                },
-                tabularSubtitle = true,
-                onClick = onOpenSmartDdlSheet,
-                testTag = "settings_smart_ddl_gradient_row"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.AlarmOn,
-                title = "新建默认提醒量",
-                subtitle = offsetLabel,
-                tabularSubtitle = true,
-                onClick = onOpenReminderOffsetPicker,
-                testTag = "settings_reminder_offset_row"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.Notifications,
-                title = "新建默认提醒方式",
-                subtitle = modeLabel,
-                onClick = onOpenReminderModePicker,
-                testTag = "settings_reminder_mode_row"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.Alarm,
+                    title = "DDL 智能梯度提醒",
+                    subtitle = if (smartDdlConfig.enabled) {
+                        smartDdlConfig.formatCompactSummary()
+                    } else {
+                        "已关闭"
+                    },
+                    tabularSubtitle = true,
+                    onClick = onOpenSmartDdlSheet,
+                    testTag = "settings_smart_ddl_gradient_row"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.AlarmOn,
+                    title = "新建默认提醒量",
+                    subtitle = offsetLabel,
+                    tabularSubtitle = true,
+                    onClick = onOpenReminderOffsetPicker,
+                    testTag = "settings_reminder_offset_row"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = "新建默认提醒方式",
+                    subtitle = modeLabel,
+                    onClick = onOpenReminderModePicker,
+                    testTag = "settings_reminder_mode_row"
+                )
+            }
         }
 
         AtelierSettingsGroupHeader(
             title = "每日推送与常驻看板"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.NotificationsActive,
-                title = "每日早晚简报与盘点",
-                subtitle = "早间推送今明待办简报，晚间盘点未来 72 小时日程",
-                checked = dailyDigestEnabled,
-                onCheckedChange = onToggleDailyDigest,
-                testTag = "settings_daily_digest_switch"
-            )
-
-            AnimatedVisibility(visible = dailyDigestEnabled) {
-                Column {
-                    AtelierSettingsHairlineDivider()
-
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.NotificationsActive,
+                    title = "每日早晚简报与盘点",
+                    subtitle = "早间推送今明待办简报，晚间盘点未来 72 小时日程",
+                    checked = dailyDigestEnabled,
+                    onCheckedChange = onToggleDailyDigest,
+                    testTag = "settings_daily_digest_switch"
+                )
+            }
+            if (dailyDigestEnabled) {
+                item {
                     MinimalSettingRow(
                         icon = Icons.Outlined.WbSunny,
                         title = "早间简报时间",
@@ -677,9 +679,8 @@ internal fun SettingsRemindersPage(
                         onClick = onOpenMorningDigestTimePicker,
                         testTag = "settings_morning_digest_time_row"
                     )
-
-                    AtelierSettingsHairlineDivider()
-
+                }
+                item {
                     MinimalSettingRow(
                         icon = Icons.Outlined.Bedtime,
                         title = "晚间盘点时间",
@@ -690,36 +691,34 @@ internal fun SettingsRemindersPage(
                     )
                 }
             }
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.Notifications,
-                title = "通知栏常驻待办看板",
-                subtitle = "在系统通知栏常驻展示关键 DDL",
-                checked = preferences.enableOngoingNotification,
-                onCheckedChange = onToggleOngoingNotification,
-                testTag = "settings_ongoing_notification_switch"
-            )
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.Notifications,
+                    title = "通知栏常驻待办看板",
+                    subtitle = "在系统通知栏常驻展示关键 DDL",
+                    checked = preferences.enableOngoingNotification,
+                    onCheckedChange = onToggleOngoingNotification,
+                    testTag = "settings_ongoing_notification_switch"
+                )
+            }
         }
 
         AtelierSettingsGroupHeader(
             title = "免打扰时段"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingSwitchRow(
-                icon = Icons.Outlined.DoNotDisturbOn,
-                title = "开启免打扰时段",
-                subtitle = "仅静默普通提醒与盘点，不拦截系统闹钟强唤醒",
-                checked = preferences.dndEnabled,
-                onCheckedChange = onToggleDndEnabled,
-                testTag = "settings_dnd_enabled_switch"
-            )
-
-            AnimatedVisibility(visible = preferences.dndEnabled) {
-                Column {
-                    AtelierSettingsHairlineDivider()
-
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingSwitchRow(
+                    icon = Icons.Outlined.DoNotDisturbOn,
+                    title = "开启免打扰时段",
+                    subtitle = "仅静默普通提醒与盘点，不拦截系统闹钟强唤醒",
+                    checked = preferences.dndEnabled,
+                    onCheckedChange = onToggleDndEnabled,
+                    testTag = "settings_dnd_enabled_switch"
+                )
+            }
+            if (preferences.dndEnabled) {
+                item {
                     MinimalSettingRow(
                         icon = Icons.Outlined.Schedule,
                         title = "免打扰开始时间",
@@ -728,9 +727,8 @@ internal fun SettingsRemindersPage(
                         onClick = onOpenDndStartTimePicker,
                         testTag = "settings_dnd_start_time_row"
                     )
-
-                    AtelierSettingsHairlineDivider()
-
+                }
+                item {
                     MinimalSettingRow(
                         icon = Icons.Outlined.Schedule,
                         title = "免打扰结束时间",
@@ -810,8 +808,7 @@ internal fun SettingsPermissionsWidgetsPage(
     SettingsSubPageContainer(testTag = "settings_subpage_permissions_widgets") {
         Surface(
             color = bannerContainer,
-            shape = CampusShapeTokens.large,
-            border = BorderStroke(1.dp, bannerContent.copy(alpha = 0.2f)),
+            shape = CampusShapeTokens.largeIncreased,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -858,82 +855,81 @@ internal fun SettingsPermissionsWidgetsPage(
         AtelierSettingsGroupHeader(
             title = "系统级提醒保活权限"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingRow(
-                icon = Icons.Outlined.VerifiedUser,
-                title = "重新打开权限引导",
-                subtitle = "分步检测通知、精确闹钟与省电白名单状态",
-                onClick = onOpenPermissionGuide,
-                testTag = "settings_reopen_permission_guide_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingStatusRow(
-                icon = Icons.Outlined.BatteryChargingFull,
-                title = "省电白名单",
-                subtitle = "避免息屏清理导致定时提醒延迟",
-                isGranted = isBatteryUnrestricted,
-                onClick = onOpenBatterySettings,
-                testTag = "battery_whitelist_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingStatusRow(
-                icon = Icons.Outlined.AlarmOn,
-                title = "精确闹钟权限",
-                subtitle = "确保截止倒计时与闹钟准点触发",
-                isGranted = canExactAlarm,
-                onClick = onOpenExactAlarmSettings,
-                testTag = "exact_alarm_perm_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingStatusRow(
-                icon = Icons.Outlined.PhoneAndroid,
-                title = "后台自启动",
-                subtitle = "重启手机后自动恢复后台提醒守护",
-                isGranted = null,
-                onClick = onOpenAutoStartSettings,
-                testTag = "oem_autostart_btn"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.VerifiedUser,
+                    title = "重新打开权限引导",
+                    subtitle = "分步检测通知、精确闹钟与省电白名单状态",
+                    onClick = onOpenPermissionGuide,
+                    testTag = "settings_reopen_permission_guide_btn"
+                )
+            }
+            item {
+                MinimalSettingStatusRow(
+                    icon = Icons.Outlined.BatteryChargingFull,
+                    title = "省电白名单",
+                    subtitle = "避免息屏清理导致定时提醒延迟",
+                    isGranted = isBatteryUnrestricted,
+                    onClick = onOpenBatterySettings,
+                    testTag = "battery_whitelist_btn"
+                )
+            }
+            item {
+                MinimalSettingStatusRow(
+                    icon = Icons.Outlined.AlarmOn,
+                    title = "精确闹钟权限",
+                    subtitle = "确保截止倒计时与闹钟准点触发",
+                    isGranted = canExactAlarm,
+                    onClick = onOpenExactAlarmSettings,
+                    testTag = "exact_alarm_perm_btn"
+                )
+            }
+            item {
+                MinimalSettingStatusRow(
+                    icon = Icons.Outlined.PhoneAndroid,
+                    title = "后台自启动",
+                    subtitle = "重启手机后自动恢复后台提醒守护",
+                    isGranted = null,
+                    onClick = onOpenAutoStartSettings,
+                    testTag = "oem_autostart_btn"
+                )
+            }
         }
 
         AtelierSettingsGroupHeader(
             title = "桌面小组件与常驻通知"
         )
-        AtelierSettingsGroupCard {
-            AtelierInlineSegmentedChoiceRow(
-                icon = Icons.Outlined.Layers,
-                title = "小组件背景风格",
-                subtitle = widgetBgStyle.subtitle,
-                options = WidgetBgStyle.entries.map { it to it.label },
-                selected = widgetBgStyle,
-                onSelect = onSelectWidgetBgStyle,
-                testTagPrefix = "settings_widget_bg_style"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.Widgets,
-                title = "桌面小组件添加 / 刷新",
-                subtitle = "放置或同步刷新桌面待办小组件",
-                onClick = onPinOrRefreshWidget,
-                testTag = "settings_pin_or_refresh_widget_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.NotificationsActive,
-                title = "立即推送常驻通知栏",
-                subtitle = "立刻在通知栏更新最新待办看板",
-                onClick = onPushOngoingNotification,
-                testTag = "refresh_notification_bar_btn"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                AtelierInlineSegmentedChoiceRow(
+                    icon = Icons.Outlined.Layers,
+                    title = "小组件背景风格",
+                    subtitle = widgetBgStyle.subtitle,
+                    options = WidgetBgStyle.entries.map { it to it.label },
+                    selected = widgetBgStyle,
+                    onSelect = onSelectWidgetBgStyle,
+                    testTagPrefix = "settings_widget_bg_style"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.Widgets,
+                    title = "桌面小组件添加 / 刷新",
+                    subtitle = "放置或同步刷新桌面待办小组件",
+                    onClick = onPinOrRefreshWidget,
+                    testTag = "settings_pin_or_refresh_widget_btn"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.NotificationsActive,
+                    title = "立即推送常驻通知栏",
+                    subtitle = "立刻在通知栏更新最新待办看板",
+                    onClick = onPushOngoingNotification,
+                    testTag = "refresh_notification_bar_btn"
+                )
+            }
         }
     }
 }
@@ -1177,75 +1173,75 @@ internal fun SettingsDataMaintenancePage(
         AtelierSettingsGroupHeader(
             title = "离线 JSON 备份与迁移"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingRow(
-                icon = Icons.Outlined.FileDownload,
-                title = "导出 .json 备份文件",
-                subtitle = "保存全部待办至本地文件防丢失",
-                onClick = onExportJsonFile,
-                testTag = "settings_export_json_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.FileUpload,
-                title = "从文件导入恢复",
-                subtitle = "选择本地备份文件恢复备忘数据",
-                onClick = onImportJsonFile,
-                testTag = "settings_import_json_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.ContentCopy,
-                title = "复制备份到剪贴板",
-                subtitle = "复制 JSON 文本便于跨设备迁移",
-                onClick = onCopyBackupClipboard,
-                testTag = "settings_copy_backup_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.ContentPaste,
-                title = "从剪贴板粘贴恢复",
-                subtitle = "粘贴备份 JSON 文本合并恢复",
-                onClick = onOpenPasteRestore,
-                testTag = "settings_paste_restore_btn"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.FileDownload,
+                    title = "导出 .json 备份文件",
+                    subtitle = "保存全部待办至本地文件防丢失",
+                    onClick = onExportJsonFile,
+                    testTag = "settings_export_json_btn"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.FileUpload,
+                    title = "从文件导入恢复",
+                    subtitle = "选择本地备份文件恢复备忘数据",
+                    onClick = onImportJsonFile,
+                    testTag = "settings_import_json_btn"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.ContentCopy,
+                    title = "复制备份到剪贴板",
+                    subtitle = "复制 JSON 文本便于跨设备迁移",
+                    onClick = onCopyBackupClipboard,
+                    testTag = "settings_copy_backup_btn"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.ContentPaste,
+                    title = "从剪贴板粘贴恢复",
+                    subtitle = "粘贴备份 JSON 文本合并恢复",
+                    onClick = onOpenPasteRestore,
+                    testTag = "settings_paste_restore_btn"
+                )
+            }
         }
 
         AtelierSettingsGroupHeader(
             title = "分类与归档清理"
         )
-        AtelierSettingsGroupCard {
-            MinimalSettingRow(
-                icon = Icons.Outlined.Restore,
-                title = "恢复默认分类标签",
-                subtitle = "补全系统内置的学业与生活分类",
-                onClick = onRestoreDefaultCategories,
-                testTag = "settings_restore_default_categories_btn"
-            )
-
-            AtelierSettingsHairlineDivider()
-
-            MinimalSettingRow(
-                icon = Icons.Outlined.CleaningServices,
-                title = "清理已完成归档",
-                subtitle = if (!hasCompleted) {
-                    "当前暂无已完成的归档事项"
-                } else {
-                    "清空全部 $completedCount 条已完成事项"
-                },
-                titleColor = destructiveTint,
-                subtitleColor = destructiveSubTint,
-                iconTint = destructiveTint,
-                tabularSubtitle = true,
-                onClick = onClearCompletedClick,
-                testTag = "settings_clear_completed_btn"
-            )
+        AtelierSettingsSegmentedGroup {
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.Restore,
+                    title = "恢复默认分类标签",
+                    subtitle = "补全系统内置的学业与生活分类",
+                    onClick = onRestoreDefaultCategories,
+                    testTag = "settings_restore_default_categories_btn"
+                )
+            }
+            item {
+                MinimalSettingRow(
+                    icon = Icons.Outlined.CleaningServices,
+                    title = "清理已完成归档",
+                    subtitle = if (!hasCompleted) {
+                        "当前暂无已完成的归档事项"
+                    } else {
+                        "清空全部 $completedCount 条已完成事项"
+                    },
+                    titleColor = destructiveTint,
+                    subtitleColor = destructiveSubTint,
+                    iconTint = destructiveTint,
+                    tabularSubtitle = true,
+                    onClick = onClearCompletedClick,
+                    testTag = "settings_clear_completed_btn"
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(20.dp))

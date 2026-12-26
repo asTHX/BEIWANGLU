@@ -4,11 +4,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -60,7 +62,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -107,7 +111,7 @@ internal fun PomodoroModeToggle(
     Surface(
         shape = CampusShapeTokens.pill,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = CampusDepth.hairlineBorder(),
+        border = null,
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
@@ -198,9 +202,9 @@ internal fun LiveSoundscapeMiniBars(
 ) {
     val reducedMotion = LocalReducedMotion.current
     val tabVisible = LocalTabVisible.current
-    val phase = if (isPlaying && !reducedMotion && tabVisible) {
-        val transition = rememberInfiniteTransition(label = "soundscape_bars")
-        val value by transition.animateFloat(
+    val animateBars = isPlaying && !reducedMotion && tabVisible
+    val phaseState = if (animateBars) {
+        rememberInfiniteTransition(label = "soundscape_bars").animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -209,36 +213,38 @@ internal fun LiveSoundscapeMiniBars(
             ),
             label = "soundscape_phase"
         )
-        value
     } else {
-        0f
+        remember { mutableFloatStateOf(0f) }
     }
 
-    val ratios = remember(phase, isPlaying) {
-        if (!isPlaying) {
-            listOf(0.32f, 0.56f, 0.42f, 0.28f)
+    val totalWidth = barWidth * 4 + 2.dp * 3
+    Canvas(
+        modifier = modifier.size(width = totalWidth, height = maxBarHeight)
+    ) {
+        val barW = barWidth.toPx()
+        val gap = 2.dp.toPx()
+        val maxH = size.height
+        val phase = phaseState.value
+        val ratios = if (!isPlaying) {
+            floatArrayOf(0.32f, 0.56f, 0.42f, 0.28f)
         } else {
-            listOf(
+            floatArrayOf(
                 0.35f + 0.55f * ((sin(phase) + 1f) / 2f),
                 0.35f + 0.65f * ((sin(phase + 1.3f) + 1f) / 2f),
                 0.35f + 0.58f * ((sin(phase + 2.6f) + 1f) / 2f),
                 0.30f + 0.50f * ((sin(phase + 3.9f) + 1f) / 2f)
             )
         }
-    }
-
-    Row(
-        modifier = modifier.height(maxBarHeight),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ratios.forEach { ratio ->
-            Box(
-                modifier = Modifier
-                    .width(barWidth)
-                    .height(maxBarHeight * ratio.coerceIn(0.25f, 1f))
-                    .clip(CircleShape)
-                    .background(color)
+        val radius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
+        for (i in 0..3) {
+            val h = (maxH * ratios[i].coerceIn(0.25f, 1f)).coerceAtLeast(barW)
+            val left = i * (barW + gap)
+            val top = (maxH - h) / 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(left, top),
+                size = Size(barW, h),
+                cornerRadius = radius
             )
         }
     }
@@ -287,9 +293,9 @@ internal fun PomodoroDialRing(
     )
 
     val tabVisible = LocalTabVisible.current
-    val breathingAura = if (state.isRunning && !reducedMotion && tabVisible) {
-        val transition = rememberInfiniteTransition(label = "dial_breathing")
-        val value by transition.animateFloat(
+    val animateWaves = state.isRunning && !reducedMotion && tabVisible
+    val breathingAuraState = if (animateWaves) {
+        rememberInfiniteTransition(label = "dial_breathing").animateFloat(
             initialValue = 0.06f,
             targetValue = 0.16f,
             animationSpec = infiniteRepeatable(
@@ -298,10 +304,31 @@ internal fun PomodoroDialRing(
             ),
             label = "dial_aura_alpha"
         )
-        value
     } else {
-        0.07f
+        remember { mutableFloatStateOf(0.07f) }
     }
+    val waveAmplitudeFactor by animateFloatAsState(
+        targetValue = if (animateWaves) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "pomodoro_wave_amplitude"
+    )
+    val wavePhaseState = if (animateWaves) {
+        rememberInfiniteTransition(label = "dial_wave_phase").animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "dial_wave_phase_value"
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+    val wavePath = remember { Path() }
 
     val canEditDuration = state.timerMode == PomodoroTimerMode.COUNTDOWN &&
         !state.currentPhase.isBreak &&
@@ -336,7 +363,8 @@ internal fun PomodoroDialRing(
             val topLeft = Offset(centerPt.x - mainRadius, centerPt.y - mainRadius)
             val arcSize = Size(arcDiameter, arcDiameter)
 
-            // 1. Subtle radial breathing aura behind dial face
+            // 1. Subtle radial breathing aura behind dial face (read inside DrawScope -> zero recomposition)
+            val breathingAura = breathingAuraState.value
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -410,32 +438,76 @@ internal fun PomodoroDialRing(
                 style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
             )
 
-            // 5. Active progress sweep arc + soft luminous trail halo + indicator jewel
+            // 5. Active progress sweep arc (M3E wavy path while running, crisp static arc while paused)
             val sweepAngle = 360f * animatedProgress
             if (sweepAngle > 0.5f) {
-                // Soft wide ambient halo behind the progress arc
-                drawArc(
-                    color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.24f else 0.14f),
-                    startAngle = -90f,
-                    sweepAngle = sweepAngle,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = outerStrokeWidth * 2.15f, cap = StrokeCap.Round)
+                val waveAmpPx = 2.4.dp.toPx() * waveAmplitudeFactor
+                val activeBrush = Brush.sweepGradient(
+                    colors = listOf(ringPrimaryColor, ringSecondaryColor, ringPrimaryColor),
+                    center = centerPt
                 )
 
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(ringPrimaryColor, ringSecondaryColor, ringPrimaryColor),
-                        center = centerPt
-                    ),
-                    startAngle = -90f,
-                    sweepAngle = sweepAngle,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
-                )
+                if (waveAmpPx > 0.15f && sweepAngle > 2f) {
+                    wavePath.reset()
+                    val phase = wavePhaseState.value
+                    val steps = (sweepAngle * 1.1f).toInt().coerceIn(24, 360)
+                    val waveCycles = 18.0
+                    for (i in 0..steps) {
+                        val frac = i.toFloat() / steps.toFloat()
+                        val deg = -90.0 + sweepAngle * frac
+                        val rad = Math.toRadians(deg)
+                        val endTaper = minOf(frac * 12f, (1f - frac) * 12f, 1f)
+                        val offsetR = (sin(rad * waveCycles - phase) * waveAmpPx * endTaper).toFloat()
+                        val r = mainRadius + offsetR
+                        val x = centerPt.x + (r * cos(rad)).toFloat()
+                        val y = centerPt.y + (r * sin(rad)).toFloat()
+                        if (i == 0) {
+                            wavePath.moveTo(x, y)
+                        } else {
+                            wavePath.lineTo(x, y)
+                        }
+                    }
+                    // Soft wide ambient halo behind the wavy progress arc
+                    drawPath(
+                        path = wavePath,
+                        color = ringPrimaryColor.copy(alpha = 0.22f),
+                        style = Stroke(
+                            width = outerStrokeWidth * 2.15f,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                    drawPath(
+                        path = wavePath,
+                        brush = activeBrush,
+                        style = Stroke(
+                            width = outerStrokeWidth,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round
+                        )
+                    )
+                } else {
+                    // Soft wide ambient halo behind the progress arc
+                    drawArc(
+                        color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.24f else 0.14f),
+                        startAngle = -90f,
+                        sweepAngle = sweepAngle,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = outerStrokeWidth * 2.15f, cap = StrokeCap.Round)
+                    )
+
+                    drawArc(
+                        brush = activeBrush,
+                        startAngle = -90f,
+                        sweepAngle = sweepAngle,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = outerStrokeWidth, cap = StrokeCap.Round)
+                    )
+                }
 
                 val angleRad = Math.toRadians((-90f + sweepAngle).toDouble())
                 val headOrbitRadius = (mainRadius - 4.dp.toPx()).coerceAtLeast(0f)
@@ -471,9 +543,7 @@ internal fun PomodoroDialRing(
                         Surface(
                             color = ringPrimaryColor.copy(alpha = 0.13f),
                             shape = CampusShapeTokens.pill,
-                            border = CampusDepth.hairlineBorder(
-                                highlightColor = ringPrimaryColor.copy(alpha = 0.28f)
-                            ),
+                            border = null,
                             modifier = Modifier.testTag("pomodoro_dial_badge")
                         ) {
                             Row(
@@ -527,8 +597,9 @@ internal fun PomodoroDialRing(
                     text = formattedTime,
                     style = ChronoTypography.heroClock.copy(
                         fontSize = timeFontSize,
-                        lineHeight = timeFontSize * 1.1f,
-                        letterSpacing = (-1.4).sp
+                        lineHeight = timeFontSize * 1.08f,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,

@@ -7,7 +7,9 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.HapticFeedbackConstants
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -189,8 +191,17 @@ fun ImmersiveFocusClockOverlay(
     var usePaperSyncSurface by rememberSaveable { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
 
-    BackHandler {
-        onExit()
+    var backSwipeProgress by remember { mutableFloatStateOf(0f) }
+
+    PredictiveBackHandler { backEvents ->
+        try {
+            backEvents.collect { event ->
+                backSwipeProgress = if (reducedMotion) 0f else event.progress.coerceIn(0f, 1f)
+            }
+            onExit()
+        } catch (_: CancellationException) {
+            backSwipeProgress = 0f
+        }
     }
 
     val keepBarsHiddenOnExit by rememberUpdatedState(LocalImmersiveFullscreen.current)
@@ -436,10 +447,19 @@ fun ImmersiveFocusClockOverlay(
         label = "flip_progress"
     )
 
+    val backScale = 1f - (backSwipeProgress * 0.08f)
+    val backCornerRadius = (backSwipeProgress * 28f).dp
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(100f)
+            .graphicsLayer {
+                scaleX = backScale
+                scaleY = backScale
+                shape = RoundedCornerShape(backCornerRadius)
+                clip = backSwipeProgress > 0.01f
+            }
             .background(animatedBackdrop)
             .drawBehind {
                 if (size.width > 0f && size.height > 0f) {
@@ -693,34 +713,30 @@ fun ImmersiveFocusClockOverlay(
                         )
                     }
 
-                    val cycleDotsAlpha by animateFloatAsState(
-                        targetValue = if (wideLayout && showControls) 0f else 1f,
-                        animationSpec = tween(CampusMotion.duration(180, reducedMotion)),
-                        label = "immersive_cycle_dots_alpha"
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.alpha(cycleDotsAlpha)
-                    ) {
-                        for (i in 0 until engineState.cyclesPerLongBreak) {
-                            val completed = i < engineState.cycleCompletedCount
-                            val active = !engineState.isBreakActive &&
-                                i == engineState.cycleCompletedCount.coerceIn(0, (engineState.cyclesPerLongBreak - 1).coerceAtLeast(0)) &&
-                                engineState.cycleCompletedCount < engineState.cyclesPerLongBreak
-                            Box(
-                                modifier = Modifier
-                                    .height(5.dp)
-                                    .width(if (active) 18.dp else 5.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            completed -> targetPalette.accentInk.copy(alpha = 0.55f)
-                                            active -> animatedDigitInk.copy(alpha = 0.34f)
-                                            else -> animatedDigitInk.copy(alpha = 0.12f)
-                                        }
-                                    )
-                            )
+                    if (!wideLayout) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (i in 0 until engineState.cyclesPerLongBreak) {
+                                val completed = i < engineState.cycleCompletedCount
+                                val active = !engineState.isBreakActive &&
+                                    i == engineState.cycleCompletedCount.coerceIn(0, (engineState.cyclesPerLongBreak - 1).coerceAtLeast(0)) &&
+                                    engineState.cycleCompletedCount < engineState.cyclesPerLongBreak
+                                Box(
+                                    modifier = Modifier
+                                        .height(5.dp)
+                                        .width(if (active) 18.dp else 5.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                completed -> targetPalette.accentInk.copy(alpha = 0.55f)
+                                                active -> animatedDigitInk.copy(alpha = 0.34f)
+                                                else -> animatedDigitInk.copy(alpha = 0.12f)
+                                            }
+                                        )
+                                )
+                            }
                         }
                     }
                 }
