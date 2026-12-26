@@ -87,6 +87,7 @@ import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.MinimalistCheckCircle
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.components.campusPressable
+import com.example.ui.components.horizontalFadingEdge
 import com.example.ui.components.parseCategoryColor
 import com.example.ui.components.parseCategoryInkColor
 import com.example.ui.theme.CampusDepth
@@ -193,11 +194,11 @@ internal fun UrgentDDLCountdownBanner(
                     onClick = { onMemoClick(activeMemo) }
                 )
                 .testTag("urgent_ddl_card"),
-            shape = cardShape,
+            shape = CampusShapeTokens.largeIncreased,
             color = containerBg,
             contentColor = contentPrimary,
-            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.24f)),
-            shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+            border = if (isOverdue) BorderStroke(1.dp, accentColor.copy(alpha = 0.30f)) else null,
+            shadowElevation = 0.dp,
             tonalElevation = 0.dp
         ) {
             val secondaryContainerInk = MaterialTheme.colorScheme.solidSecondaryOnContainer(
@@ -349,8 +350,7 @@ internal fun UrgentDDLCountdownBanner(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = CampusDepth.editorialCardContainer().copy(alpha = 0.90f),
-                                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.22f)),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
                                     modifier = Modifier.size(38.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -469,9 +469,8 @@ private fun HorologyDigitTile(
 ) {
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = CampusDepth.editorialCardContainer().copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.16f)),
+        shape = CampusShapeTokens.medium,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
         tonalElevation = 0.dp
     ) {
         Row(
@@ -581,51 +580,61 @@ internal fun NotificationPermissionHintBanner(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("notification_permission_banner"),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.26f)),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        border = null,
         tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
                 imageVector = Icons.Filled.NotificationsOff,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
+                tint = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.size(18.dp)
             )
             Text(
                 text = "未开启通知权限，DDL 提醒将无法弹出",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                color = MaterialTheme.colorScheme.onErrorContainer,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            FilledTonalButton(
-                onClick = onOpenSettings,
-                shape = CampusShapeTokens.pill,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
+                    .clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClick = onOpenSettings
+                    )
                     .testTag("open_notification_settings_btn")
             ) {
-                Text(
-                    text = "去开启",
-                    style = EmphasizedTypography.labelMedium,
-                    maxLines = 1,
-                    softWrap = false
-                )
+                Surface(
+                    shape = CampusShapeTokens.pill,
+                    color = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 14.dp)
+                    ) {
+                        Text(
+                            text = "去开启",
+                            style = EmphasizedTypography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
             }
             IconButton(
                 onClick = onDismiss,
@@ -634,7 +643,7 @@ internal fun NotificationPermissionHintBanner(
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = "暂不提示",
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.72f),
+                    tint = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.76f),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -742,15 +751,15 @@ internal fun TodayMinimalistHeader(
                         color = if (memo.isCompleted) {
                             MaterialTheme.colorScheme.surfaceContainer
                         } else {
-                            CampusDepth.editorialCardContainer()
+                            MaterialTheme.colorScheme.surfaceContainerLow
                         },
-                        shape = MaterialTheme.shapes.medium,
+                        shape = CampusShapeTokens.medium,
                         border = if (isItemOverdue) {
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.32f))
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.34f))
                         } else {
-                            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+                            null
                         },
-                        shadowElevation = CampusDepth.cardShadowElevation(!memo.isCompleted),
+                        shadowElevation = 0.dp,
                         tonalElevation = 0.dp,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -779,10 +788,10 @@ internal fun TodayMinimalistHeader(
 
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(catColor)
-                                    .border(1.dp, catInk.copy(alpha = 0.55f), CircleShape)
+                                    .width(4.dp)
+                                    .height(16.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                                    .background(catInk.copy(alpha = if (memo.isCompleted) 0.42f else 0.85f))
                             )
 
                             Spacer(modifier = Modifier.width(10.dp))
@@ -860,12 +869,13 @@ internal fun MinimalistFilterBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Left: Soft tonal category strip with trailing clearance so chips never clip under filter button
+            // Left: Soft tonal category strip with trailing fading edge & 16dp end clearance
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .horizontalFadingEdge()
                     .horizontalScroll(rememberScrollState())
-                    .padding(end = 6.dp)
+                    .padding(end = 16.dp)
                     .testTag("category_filter_row"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically

@@ -158,6 +158,7 @@ data class PomodoroEngineState(
  */
 object PomodoroTimerEngine {
     const val STATUS_COMPLETED = "COMPLETED"
+    const val STATUS_EARLY_FINISHED = "EARLY_FINISHED"
     const val STATUS_ABANDONED = "ABANDONED"
     const val MODE_COUNTDOWN = "COUNTDOWN"
     const val MODE_STOPWATCH = "STOPWATCH"
@@ -287,13 +288,18 @@ object PomodoroTimerEngine {
             dao.observeAllFocusSessions().collect { allEntities ->
                 val (todayStart, todayEnd) = dayRangeMillis(System.currentTimeMillis())
                 val todayEntities = allEntities.filter { it.endTimeMillis in todayStart until todayEnd }
-                val todayCompleted = todayEntities.filter { it.status == STATUS_COMPLETED }
+                val todayFullCompleted = todayEntities.filter {
+                    it.status == STATUS_COMPLETED && (it.plannedMinutes <= 0 || it.actualMinutes >= it.plannedMinutes)
+                }
+                val todayEffectiveFocus = todayEntities.filter {
+                    it.status == STATUS_COMPLETED || it.status == STATUS_EARLY_FINISHED
+                }
 
                 _state.update {
                     it.copy(
                         allFocusSessions = allEntities,
-                        completedPomodoros = todayCompleted.size,
-                        totalFocusMinutes = todayCompleted.sumOf { s -> s.actualMinutes.coerceAtLeast(0) },
+                        completedPomodoros = todayFullCompleted.size,
+                        totalFocusMinutes = todayEffectiveFocus.sumOf { s -> s.actualMinutes.coerceAtLeast(0) },
                         sessionHistory = todayEntities.map { entity -> entity.toRecord() }
                     )
                 }
@@ -1064,12 +1070,83 @@ object PomodoroTimerEngine {
             pausedCountdownRemainingMs
         }
         val elapsedSecs = (current.totalSeconds - ((remainingMs + 999L) / 1000L).toInt()).coerceAtLeast(0)
-        val recordedMins = if (elapsedSecs >= 60) {
-            elapsedSecs / 60
-        } else {
-            (current.totalSeconds / 60).coerceAtLeast(1)
+        val plannedMins = (current.totalSeconds / 60).coerceAtLeast(1)
+        if (elapsedSecs < 60) {
+            stopInternal(appContext, stopService = true)
+            strictBackgroundedAtElapsedMs = 0L
+            currentSessionStartWallMillis = 0L
+            pausedCountdownRemainingMs = current.totalSeconds * 1000L
+            _state.update {
+                it.copy(
+                    remainingSeconds = it.totalSeconds,
+                    elapsedSeconds = 0,
+                    isRunning = false,
+                    isSessionActive = false,
+                    currentSessionDistractions = 0
+                )
+            }
+            _events.tryEmit("专注不足 1 分钟，未计入专注统计")
+            return
         }
-        handleCountdownPhaseCompleted(appContext, overrideFocusedMinutes = recordedMins)
+
+        val recordedMins = (elapsedSecs / 60).coerceAtLeast(1)
+        if (recordedMins >= plannedMins) {
+            handleCountdownPhaseCompleted(appContext, overrideFocusedMinutes = recordedMins)
+        } else {
+            // Early finish before planned countdown duration: save real elapsed minutes as EARLY_FINISHED
+            // (counts toward cumulative focus duration, does NOT fabricate a full 100% completed round)
+            stopInternal(appContext, stopService = true)
+            strictBackgroundedAtElapsedMs = 0L
+            val distractions = current.currentSessionDistractions
+            val memo = current.boundMemo
+            val endWallMs = System.currentTimeMillis()
+            val startWallMs = currentSessionStartWallMillis.takeIf { it in 1L..endWallMs }
+                ?: (endWallMs - elapsedSecs * 1000L)
+            currentSessionStartWallMillis = 0L
+
+            val entity = FocusSessionEntity(
+                id = UUID.randomUUID().toString(),
+                memoId = memo?.id.orEmpty(),
+                taskTitle = memo?.title ?: "自由专注自习",
+                category = memo?.category ?: "自由自习",
+                timerMode = MODE_COUNTDOWN,
+                plannedMinutes = plannedMins,
+                actualMinutes = recordedMins,
+                startTimeMillis = startWallMs,
+                endTimeMillis = endWallMs,
+                status = STATUS_EARLY_FINISHED,
+                abandonReason = "提前结束（完成 $recordedMins/$plannedMins 分钟）",
+                reflectionNote = "",
+                distractionCount = distractions
+            )
+            persistSessionEntity(appContext, entity)
+            val updatedMemoTotal = (memo?.focusedMinutes ?: 0) + recordedMins
+            if (memo != null) {
+                persistMemoFocusedMinutes(appContext, memo.id, recordedMins)
+            }
+            pausedCountdownRemainingMs = current.totalSeconds * 1000L
+            _state.update {
+                it.copy(
+                    remainingSeconds = it.totalSeconds,
+                    elapsedSeconds = 0,
+                    isRunning = false,
+                    isSessionActive = false,
+                    currentSessionDistractions = 0,
+                    boundMemo = memo?.copy(focusedMinutes = updatedMemoTotal),
+                    pendingSessionSummary = CompletedSessionSummary(
+                        recordId = entity.id,
+                        focusedMinutes = recordedMins,
+                        modeLabel = "提前结束 ($recordedMins/${plannedMins}m)",
+                        boundMemo = memo?.copy(focusedMinutes = updatedMemoTotal),
+                        updatedMemoTotalMinutes = updatedMemoTotal,
+                        distractionCount = distractions,
+                        autoBreakStarted = false,
+                        nextBreakLabel = null
+                    )
+                )
+            }
+            _events.tryEmit("已记录本次提前结束的 ${recordedMins} 分钟专注")
+        }
     }
 
     fun startNextFocusRound(context: Context) {

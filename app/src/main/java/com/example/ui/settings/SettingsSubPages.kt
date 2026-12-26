@@ -90,6 +90,7 @@ import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.ChronoBadge
 import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.atelierHorizonGlow
+import com.example.ui.components.horizontalFadingEdge
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusPalette
 import com.example.ui.theme.CampusShapeTokens
@@ -196,6 +197,7 @@ internal fun SettingsAppearancePage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .alpha(if (supportsDynamicColor && preferences.useDynamicColor) 0.72f else 1f)
+                    .horizontalFadingEdge()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -205,11 +207,11 @@ internal fun SettingsAppearancePage(
                     val isSelected = !preferences.useDynamicColor && palette == currentPalette
                     Surface(
                         shape = CampusShapeTokens.medium,
-                        color = scheme.surfaceContainerLow,
+                        color = scheme.surfaceContainer,
                         border = if (isSelected) {
                             BorderStroke(2.dp, scheme.primary)
                         } else {
-                            BorderStroke(1.dp, scheme.outlineVariant)
+                            null
                         },
                         modifier = Modifier
                             .width(96.dp)
@@ -464,7 +466,7 @@ internal fun SettingsHomeTodoPage(
             AtelierInlineSegmentedChoiceRow(
                 icon = Icons.Outlined.FilterList,
                 title = "首页默认筛选",
-                subtitle = "仅控制冷启动初始状态，不影响手动切换与今日进度统计",
+                subtitle = "仅决定每次打开应用时的默认视图，不影响手动切换筛选",
                 options = HomeStatusFilterDefault.entries.map { it to it.label },
                 selected = preferences.defaultHomeStatusFilter,
                 onSelect = { chosen ->
@@ -521,8 +523,8 @@ internal fun SettingsHomeTodoPage(
 
             MinimalSettingSwitchRow(
                 icon = Icons.Outlined.UnfoldLess,
-                title = "默认折叠里程碑",
-                subtitle = "冷启动时先收起阶段计划卡片，点击标题仍可展开",
+                title = "默认折叠阶段计划",
+                subtitle = "每次打开应用时先收起阶段计划卡片，点击标题仍可展开",
                 checked = preferences.collapseHomeMilestonesByDefault,
                 onCheckedChange = {
                     onUpdatePreferences(preferences.copy(collapseHomeMilestonesByDefault = it))

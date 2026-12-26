@@ -547,9 +547,32 @@ object MemoTimeEngine {
     }
 
     /**
+     * Formats a compact time string relative to [referenceDayMs]:
+     * - Same calendar day -> "HH:mm"
+     * - Next calendar day -> "明 HH:mm"
+     * - Previous calendar day -> "昨 HH:mm"
+     * - Other days -> "MM/dd HH:mm"
+     */
+    fun formatCompactDayTime(targetMs: Long, referenceDayMs: Long): String {
+        val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
+        if (referenceDayMs <= 0L || isSameDay(targetMs, referenceDayMs)) {
+            return timeFmt.format(Date(targetMs))
+        }
+        val targetDay = normalizeToStartOfDay(targetMs)
+        val refDay = normalizeToStartOfDay(referenceDayMs)
+        val diffDays = Math.round((targetDay - refDay).toDouble() / DAY_MS.toDouble()).toInt()
+        return when (diffDays) {
+            1 -> "明 ${timeFmt.format(Date(targetMs))}"
+            -1 -> "昨 ${timeFmt.format(Date(targetMs))}"
+            else -> SimpleDateFormat("MM/dd HH:mm", Locale.CHINA).format(Date(targetMs))
+        }
+    }
+
+    /**
      * Formats the compact pill on the right side of the "今日待办" (Today's To-Do) card.
-     * Never shows an arbitrary hour like "21:00" for an All-Day task, and distinguishes
-     * "HH:mm 开始" vs "HH:mm 截止" for timed tasks.
+     * Never shows an arbitrary hour like "21:00" for an All-Day task, distinguishes
+     * "HH:mm 开始" vs "HH:mm 截止" for timed tasks, and includes a date prefix whenever
+     * a cross-day task starts or ends on another calendar day.
      */
     fun formatTodayCardPill(memo: MemoItem, nowMillis: Long): String {
         val activeMemo = if (!memo.isCompleted && isRecurring(memo)) {
@@ -562,36 +585,45 @@ object MemoTimeEngine {
         val endMs = effectiveDeadlineMillis(activeMemo)
         if (endMs <= 0L) return "待办"
         val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
+        val endLabel = formatCompactDayTime(endMs, nowMillis)
         val phase = resolvePhase(activeMemo, nowMillis)
         return when {
-            activeMemo.isCompleted -> if (startMs in 1 until endMs && isSameDay(startMs, endMs)) {
+            activeMemo.isCompleted -> if (startMs in 1 until endMs && isSameDay(startMs, endMs) && isSameDay(endMs, nowMillis)) {
                 "${timeFmt.format(Date(startMs))}-${timeFmt.format(Date(endMs))}"
             } else {
-                timeFmt.format(Date(endMs))
+                endLabel
             }
-            phase == MemoLifecyclePhase.UPCOMING -> "${timeFmt.format(Date(startMs))} 开始"
-            phase == MemoLifecyclePhase.OVERDUE -> "已逾 · ${timeFmt.format(Date(endMs))}"
-            startMs in 1 until endMs && isSameDay(startMs, endMs) -> {
-                "进行中 · ${timeFmt.format(Date(endMs))} 截止"
+            phase == MemoLifecyclePhase.UPCOMING -> "${formatCompactDayTime(startMs, nowMillis)} 开始"
+            phase == MemoLifecyclePhase.OVERDUE -> "已逾 · $endLabel"
+            startMs in 1 until endMs && nowMillis >= startMs -> {
+                "进行中 · $endLabel 截止"
             }
-            else -> "${timeFmt.format(Date(endMs))} 截止"
+            else -> "$endLabel 截止"
         }
     }
 
     /**
      * Formats the time schedule label in Week / Day calendar views.
+     * When [displayDayMillis] is provided and a cross-day task ends on another day,
+     * explicitly prefixes the deadline date (e.g. "明 23:59 截止" / "MM/dd HH:mm 截止").
      */
-    fun formatCalendarSlotTime(memo: MemoItem): String {
+    fun formatCalendarSlotTime(memo: MemoItem, displayDayMillis: Long = 0L): String {
         if (memo.isAllDay) return "全天"
         val startMs = effectiveStartMillis(memo)
         val endMs = effectiveDeadlineMillis(memo)
         if (endMs <= 0L) return "待办"
         val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
-        return if (startMs in 1 until endMs && isSameDay(startMs, endMs)) {
-            "${timeFmt.format(Date(startMs))}-${timeFmt.format(Date(endMs))}"
-        } else {
-            timeFmt.format(Date(endMs))
+        if (startMs in 1 until endMs && isSameDay(startMs, endMs)) {
+            return if (displayDayMillis <= 0L || isSameDay(endMs, displayDayMillis)) {
+                "${timeFmt.format(Date(startMs))}-${timeFmt.format(Date(endMs))}"
+            } else {
+                "${formatCompactDayTime(endMs, displayDayMillis)} 截止"
+            }
         }
+        if (displayDayMillis > 0L && !isSameDay(endMs, displayDayMillis)) {
+            return "${formatCompactDayTime(endMs, displayDayMillis)} 截止"
+        }
+        return timeFmt.format(Date(endMs))
     }
 
     /**
@@ -646,7 +678,7 @@ object MemoTimeEngine {
                     val startDayNorm = normalizeToStartOfDay(startMs.takeIf { it > 0L } ?: endMs)
                     val todayNorm = normalizeToStartOfDay(nowMillis)
                     val diffDays = ((startDayNorm - todayNorm) / DAY_MS).coerceAtLeast(1L)
-                    if (diffDays == 1L) "明天全天" else "${diffDays}天后"
+                    if (diffDays == 1L) "明天全天" else "$diffDays 天后"
                 }
             }
 
@@ -744,7 +776,7 @@ object MemoTimeEngine {
                     phase = phase,
                     statusLabel = "今日全天",
                     targetMillis = endMs,
-                    scheduleSubtitle = "今日全天待办 (今日 24:00 前完成)",
+                    scheduleSubtitle = "今日全天待办（今日 24:00 前完成）",
                     isUrgent = (endMs - nowMillis) < 6 * HOUR_MS,
                     isOverdue = false
                 )
@@ -1093,9 +1125,9 @@ object MemoTimeEngine {
         val hours = safeMs / HOUR_MS
         val minutes = (safeMs % HOUR_MS) / MINUTE_MS
         return when {
-            hours > 0 && minutes > 0 -> "${hours}小时${minutes}分钟"
-            hours > 0 -> "${hours}小时"
-            else -> "${minutes.coerceAtLeast(1)}分钟"
+            hours > 0 && minutes > 0 -> "$hours 小时 $minutes 分钟"
+            hours > 0 -> "$hours 小时"
+            else -> "${minutes.coerceAtLeast(1)} 分钟"
         }
     }
 
@@ -1149,7 +1181,7 @@ object MemoTimeEngine {
             }
             MemoLifecyclePhase.UPCOMING -> {
                 val diffToStart = (startMs - evalTime).coerceAtLeast(0L)
-                val waitStr = if (diffToStart < MINUTE_MS) "即将开始" else "还有 ${formatDurationCompact(diffToStart)}开始"
+                val waitStr = if (diffToStart < MINUTE_MS) "即将开始" else "还有 ${formatDurationCompact(diffToStart)} 开始"
                 "${timeFmt.format(Date(startMs))} 开始（$waitStr）"
             }
             MemoLifecyclePhase.IN_PROGRESS -> {
@@ -1212,9 +1244,9 @@ object MemoTimeEngine {
         val hours = (safeMs % DAY_MS) / HOUR_MS
         val minutes = (safeMs % HOUR_MS) / MINUTE_MS
         return when {
-            days > 0 -> if (hours > 0) "${days}天${hours}小时" else "${days}天"
-            hours > 0 -> if (minutes > 0) "${hours}小时${minutes}分" else "${hours}小时"
-            else -> "${minutes.coerceAtLeast(1)}分钟"
+            days > 0 -> if (hours > 0) "$days 天 $hours 小时" else "$days 天"
+            hours > 0 -> if (minutes > 0) "$hours 小时 $minutes 分" else "$hours 小时"
+            else -> "${minutes.coerceAtLeast(1)} 分钟"
         }
     }
 

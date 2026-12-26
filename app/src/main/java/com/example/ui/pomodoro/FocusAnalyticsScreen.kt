@@ -81,7 +81,9 @@ import com.example.ui.components.ChronoBadge
 import com.example.ui.components.EmptyStateMotif
 import com.example.ui.components.MinimalistLineArtEmptyState
 import com.example.ui.components.atelierHorizonGlow
+import com.example.ui.components.horizontalFadingEdge
 import com.example.system.atelierImeNavigationPadding
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -145,14 +147,27 @@ fun FocusAnalyticsScreen(
     val periodSessions = remember(allSessions, periodStartMs, periodEndMs) {
         allSessions.filter { it.endTimeMillis in periodStartMs until periodEndMs }
     }
-    val periodCompleted = remember(periodSessions) {
-        periodSessions.filter { it.status == PomodoroTimerEngine.STATUS_COMPLETED }
+    val periodEffectiveFocus = remember(periodSessions) {
+        periodSessions.filter {
+            it.status == PomodoroTimerEngine.STATUS_COMPLETED ||
+                it.status == PomodoroTimerEngine.STATUS_EARLY_FINISHED
+        }
     }
-    val totalMinutesInPeriod = remember(periodCompleted) {
-        periodCompleted.sumOf { it.actualMinutes.coerceAtLeast(0) }
+    val periodFullCompleted = remember(periodSessions) {
+        periodSessions.filter {
+            it.status == PomodoroTimerEngine.STATUS_COMPLETED &&
+                (it.plannedMinutes <= 0 || it.actualMinutes >= it.plannedMinutes)
+        }
     }
-    val completedRounds = periodCompleted.size
+    val totalMinutesInPeriod = remember(periodEffectiveFocus) {
+        periodEffectiveFocus.sumOf { it.actualMinutes.coerceAtLeast(0) }
+    }
+    val totalDistractionsInPeriod = remember(periodSessions) {
+        periodSessions.sumOf { it.distractionCount.coerceAtLeast(0) }
+    }
+    val completedRounds = periodFullCompleted.size
     val totalInitiated = periodSessions.size
+    val earlyOrAbandonedCount = (totalInitiated - completedRounds).coerceAtLeast(0)
     val successRatio = if (totalInitiated > 0) {
         (completedRounds.toFloat() / totalInitiated.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -186,7 +201,9 @@ fun FocusAnalyticsScreen(
 
         val dayMinutesMap = HashMap<Long, Int>()
         allSessions.forEach { session ->
-            if (session.status == PomodoroTimerEngine.STATUS_COMPLETED) {
+            if (session.status == PomodoroTimerEngine.STATUS_COMPLETED ||
+                session.status == PomodoroTimerEngine.STATUS_EARLY_FINISHED
+            ) {
                 val dayKey = normalizeDayStart(session.endTimeMillis)
                 if (dayKey >= startMonday) {
                     dayMinutesMap[dayKey] = (dayMinutesMap[dayKey] ?: 0) + session.actualMinutes.coerceAtLeast(0)
@@ -220,7 +237,11 @@ fun FocusAnalyticsScreen(
             val start = normalizeDayStart(cal.timeInMillis)
             val end = start + DAY_MS
             val mins = allSessions
-                .filter { it.status == PomodoroTimerEngine.STATUS_COMPLETED && it.endTimeMillis in start until end }
+                .filter {
+                    (it.status == PomodoroTimerEngine.STATUS_COMPLETED ||
+                        it.status == PomodoroTimerEngine.STATUS_EARLY_FINISHED) &&
+                        it.endTimeMillis in start until end
+                }
                 .sumOf { it.actualMinutes.coerceAtLeast(0) }
             val dow = cal.get(Calendar.DAY_OF_WEEK) - 1
             DayBarBucket(
@@ -234,57 +255,28 @@ fun FocusAnalyticsScreen(
         }
     }
 
-    // 4. Category donut slices
-    val categorySlices = remember(periodCompleted, totalMinutesInPeriod) {
-        if (totalMinutesInPeriod <= 0) {
-            emptyList()
-        } else {
-            val presetColors = mapOf(
-                "课程作业" to Color(0xFF337357),
-                "作业" to Color(0xFF337357),
-                "考试复习" to Color(0xFFC26B35),
-                "复习" to Color(0xFFC26B35),
-                "个人" to Color(0xFF2D6C8E),
-                "工作" to Color(0xFF9B4E5F),
-                "科研实验" to Color(0xFF3D6896),
-                "科研" to Color(0xFF3D6896),
-                "社团活动" to Color(0xFF7A5C8C),
-                "社团" to Color(0xFF7A5C8C),
-                "自由自习" to Color(0xFF2F8488)
-            )
-            val fallbackColors = listOf(
-                Color(0xFF6B5876),
-                Color(0xFF2A7E73),
-                Color(0xFFB85A42),
-                Color(0xFF3B688C),
-                Color(0xFF5B8A72)
-            )
-            val grouped = linkedMapOf<String, Int>()
-            periodCompleted.forEach { s ->
-                val bucket = mapCategoryToAnalyticsBucket(s.category)
-                grouped[bucket] = (grouped[bucket] ?: 0) + s.actualMinutes.coerceAtLeast(0)
-            }
-            grouped.entries
-                .filter { it.value > 0 }
-                .sortedByDescending { it.value }
-                .map { (label, mins) ->
-                    val sliceColor = presetColors[label]
-                        ?: fallbackColors[kotlin.math.abs(label.hashCode()) % fallbackColors.size]
-                    CategorySlice(
-                        label = label,
-                        minutes = mins,
-                        ratio = mins.toFloat() / totalMinutesInPeriod.toFloat(),
-                        color = sliceColor
-                    )
-                }
+    // 4. Category slices (current period + cumulative all-time)
+    val allTimeEffectiveFocus = remember(allSessions) {
+        allSessions.filter {
+            it.status == PomodoroTimerEngine.STATUS_COMPLETED ||
+                it.status == PomodoroTimerEngine.STATUS_EARLY_FINISHED
         }
+    }
+    val allTimeTotalMinutes = remember(allTimeEffectiveFocus) {
+        allTimeEffectiveFocus.sumOf { it.actualMinutes.coerceAtLeast(0) }
+    }
+    val categorySlices = remember(periodEffectiveFocus, totalMinutesInPeriod) {
+        buildCategorySlices(periodEffectiveFocus, totalMinutesInPeriod)
+    }
+    val allTimeCategorySlices = remember(allTimeEffectiveFocus, allTimeTotalMinutes) {
+        buildCategorySlices(allTimeEffectiveFocus, allTimeTotalMinutes)
     }
 
     // 5. Hourly distribution
-    val hourlySlots = remember(periodCompleted) {
+    val hourlySlots = remember(periodEffectiveFocus) {
         val bucketMinutes = IntArray(8)
         val cal = Calendar.getInstance()
-        periodCompleted.forEach { session ->
+        periodEffectiveFocus.forEach { session ->
             val refMs = if (session.startTimeMillis > 0L) session.startTimeMillis else session.endTimeMillis
             cal.timeInMillis = refMs
             val hour = cal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)
@@ -573,23 +565,16 @@ fun FocusAnalyticsScreen(
                                             modifier = Modifier.padding(bottom = 6.dp)
                                         )
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(4.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(
-                                                    if (totalInitiated > 0) successRatio.coerceIn(0.05f, 1f) else 0f
-                                                )
-                                                .height(4.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.primary)
-                                        )
-                                    }
+                                    Text(
+                                        text = when {
+                                            totalInitiated <= 0 -> "尚未记录专注时长"
+                                            totalDistractionsInPeriod > 0 ->
+                                                "有效专注 ${periodEffectiveFocus.size} 次 · 含 $totalDistractionsInPeriod 次分心提醒"
+                                            else -> "有效专注 ${periodEffectiveFocus.size} 次 · 完整达成 $completedRounds 轮"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
 
@@ -614,10 +599,15 @@ fun FocusAnalyticsScreen(
                                     unit = "",
                                     subtitle = when {
                                         totalInitiated <= 0 -> "等待首轮记录"
-                                        totalInitiated == completedRounds -> "零中断自律"
-                                        else -> "中断 ${totalInitiated - completedRounds} 次"
+                                        totalDistractionsInPeriod > 0 -> "含 $totalDistractionsInPeriod 次分心提醒"
+                                        earlyOrAbandonedCount > 0 -> "未满时长/中断 $earlyOrAbandonedCount 次"
+                                        else -> "零中断自律"
                                     },
-                                    accentColor = extendedColors.success,
+                                    accentColor = if (totalDistractionsInPeriod > 0) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        extendedColors.success
+                                    },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -642,7 +632,18 @@ fun FocusAnalyticsScreen(
                 )
             }
 
-            // Chart 2: Task Category Breakdown Donut Chart
+            // Chart 2A: M3E Category Investment Horizontal Bars (本周期 / 累计)
+            item(key = "analytics_category_investment_bars") {
+                CategoryInvestmentBarsCard(
+                    periodSlices = categorySlices,
+                    periodTotalMinutes = totalMinutesInPeriod,
+                    periodLabel = periodTitle,
+                    allTimeSlices = allTimeCategorySlices,
+                    allTimeTotalMinutes = allTimeTotalMinutes
+                )
+            }
+
+            // Chart 2B: Task Category Breakdown Donut Chart
             item(key = "analytics_category_donut") {
                 CategoryDonutChartCard(
                     slices = categorySlices,
@@ -827,6 +828,10 @@ private fun FocusTimelineRowItem(
     onDelete: () -> Unit
 ) {
     val isAbandoned = session.status == PomodoroTimerEngine.STATUS_ABANDONED
+    val isEarlyFinished = session.status == PomodoroTimerEngine.STATUS_EARLY_FINISHED ||
+        (session.status == PomodoroTimerEngine.STATUS_COMPLETED &&
+            session.plannedMinutes > 0 &&
+            session.actualMinutes < session.plannedMinutes)
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.CHINA) }
     val startText = timeFmt.format(Date(session.startTimeMillis.coerceAtLeast(0L)))
     val endText = timeFmt.format(Date(session.endTimeMillis.coerceAtLeast(0L)))
@@ -835,7 +840,11 @@ private fun FocusTimelineRowItem(
         PomodoroTimerEngine.MODE_MANUAL -> "补录"
         else -> "倒计时"
     }
-    val dotColor = if (isAbandoned) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    val dotColor = when {
+        isAbandoned -> MaterialTheme.colorScheme.error
+        isEarlyFinished -> LocalExtendedColors.current.warning
+        else -> MaterialTheme.colorScheme.primary
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -898,7 +907,11 @@ private fun FocusTimelineRowItem(
                             shape = CampusShapeTokens.pill
                         ) {
                             Text(
-                                text = if (isAbandoned) "放弃 ${session.actualMinutes}m" else "+${session.actualMinutes}m",
+                                text = when {
+                                    isAbandoned -> "放弃 ${session.actualMinutes}m"
+                                    isEarlyFinished -> "提前结束 ${session.actualMinutes}/${session.plannedMinutes}m"
+                                    else -> "+${session.actualMinutes}m"
+                                },
                                 style = ChronoTypography.eyebrowCode,
                                 color = dotColor,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -935,11 +948,11 @@ private fun FocusTimelineRowItem(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                if (isAbandoned && session.abandonReason.isNotBlank()) {
+                if ((isAbandoned || isEarlyFinished) && session.abandonReason.isNotBlank()) {
                     Text(
-                        text = "放弃原因：${session.abandonReason}",
+                        text = if (isAbandoned) "放弃原因：${session.abandonReason}" else session.abandonReason,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
+                        color = dotColor
                     )
                 }
 
@@ -1028,7 +1041,7 @@ private fun BackfillOfflineStudyBottomSheet(
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1054,7 +1067,9 @@ private fun BackfillOfflineStudyBottomSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     BackfillSelectPill(
@@ -1101,11 +1116,10 @@ private fun BackfillOfflineStudyBottomSheet(
                 }
             }
 
-            // Start time card
+            // Start time card (M3E flat Level-2 tonal block)
             Surface(
-                color = CampusDepth.editorialCardContainer(),
-                shape = MaterialTheme.shapes.medium,
-                border = CampusDepth.hairlineBorder(),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = CampusShapeTokens.medium,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1131,7 +1145,9 @@ private fun BackfillOfflineStudyBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalFadingEdge()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(end = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(9 to 0, 14 to 0, 19 to 30, 21 to 0).forEach { (h, m) ->
@@ -1150,17 +1166,17 @@ private fun BackfillOfflineStudyBottomSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         BackfillSelectPill(
-                            label = "-1小时",
+                            label = "-1 小时",
                             selected = false,
                             onClick = { startHour = (startHour + 23) % 24 }
                         )
                         BackfillSelectPill(
-                            label = "+1小时",
+                            label = "+1 小时",
                             selected = false,
                             onClick = { startHour = (startHour + 1) % 24 }
                         )
                         BackfillSelectPill(
-                            label = "+15分",
+                            label = "+15 分",
                             selected = false,
                             onClick = {
                                 val next = startMinute + 15
@@ -1178,9 +1194,8 @@ private fun BackfillOfflineStudyBottomSheet(
 
             // Duration slider + presets
             Surface(
-                color = CampusDepth.editorialCardContainer(),
-                shape = MaterialTheme.shapes.medium,
-                border = CampusDepth.hairlineBorder(),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = CampusShapeTokens.medium,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1211,7 +1226,9 @@ private fun BackfillOfflineStudyBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalFadingEdge()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(end = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         quickDurations.forEach { mins ->
@@ -1383,4 +1400,49 @@ private fun mapCategoryToAnalyticsBucket(category: String): String {
     } else {
         norm
     }
+}
+
+private fun buildCategorySlices(
+    sessions: List<FocusSessionEntity>,
+    totalMinutes: Int
+): List<CategorySlice> {
+    if (totalMinutes <= 0) return emptyList()
+    val presetColors = mapOf(
+        "课程作业" to Color(0xFF337357),
+        "作业" to Color(0xFF337357),
+        "考试复习" to Color(0xFFC26B35),
+        "复习" to Color(0xFFC26B35),
+        "个人" to Color(0xFF2D6C8E),
+        "工作" to Color(0xFF9B4E5F),
+        "科研实验" to Color(0xFF3D6896),
+        "科研" to Color(0xFF3D6896),
+        "社团活动" to Color(0xFF7A5C8C),
+        "社团" to Color(0xFF7A5C8C),
+        "自由自习" to Color(0xFF2F8488)
+    )
+    val fallbackColors = listOf(
+        Color(0xFF6B5876),
+        Color(0xFF2A7E73),
+        Color(0xFFB85A42),
+        Color(0xFF3B688C),
+        Color(0xFF5B8A72)
+    )
+    val grouped = linkedMapOf<String, Int>()
+    sessions.forEach { s ->
+        val bucket = mapCategoryToAnalyticsBucket(s.category)
+        grouped[bucket] = (grouped[bucket] ?: 0) + s.actualMinutes.coerceAtLeast(0)
+    }
+    return grouped.entries
+        .filter { it.value > 0 }
+        .sortedByDescending { it.value }
+        .map { (label, mins) ->
+            val sliceColor = presetColors[label]
+                ?: fallbackColors[kotlin.math.abs(label.hashCode()) % fallbackColors.size]
+            CategorySlice(
+                label = label,
+                minutes = mins,
+                ratio = mins.toFloat() / totalMinutes.toFloat(),
+                color = sliceColor
+            )
+        }
 }

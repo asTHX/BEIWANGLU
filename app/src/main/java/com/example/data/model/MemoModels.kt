@@ -52,6 +52,7 @@ data class MemoItem(
     val showInCountdown: Boolean = true,
     val priority: Long = 1L,
     val focusedMinutes: Int = 0,
+    val estimatedPomodoros: Int = 0,
     val projectId: String = "",
     val projectTitle: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -79,6 +80,25 @@ object PresetCategories {
         CategoryTag(id = "preset_countdown", name = "倒数日", colorHex = "#F1F9F7"),// Luminance: 93.1%
         CategoryTag(id = "preset_lab", name = "科研实验", colorHex = "#F5F6FB")     // Luminance: 92.3%
     )
+}
+
+/**
+ * Parses unchecked checklist items from memo plainContent so completion flows can
+ * gently remind the user before marking a task done.
+ */
+object ChecklistSafeguardParser {
+    private val uncheckedLineRegex = Regex("""^\s*(?:[-*+]\s*\[\s?\]|☐)\s*(.*)$""")
+
+    fun extractUncheckedItems(plainContent: String): List<String> {
+        if (plainContent.isBlank()) return emptyList()
+        return plainContent.lineSequence()
+            .mapNotNull { line ->
+                val match = uncheckedLineRegex.find(line) ?: return@mapNotNull null
+                val label = match.groupValues[1].trim()
+                label.ifEmpty { "未命名清单项" }
+            }
+            .toList()
+    }
 }
 
 object RichTextSerializer {

@@ -22,11 +22,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -115,85 +118,102 @@ fun FocusBriefingPreviewDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Column(
+        com.example.system.SyncDialogImmersiveSystemBars()
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
-                .verticalScroll(rememberScrollState())
-                .testTag("focus_briefing_dialog"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // Top dismiss bar outside the printable card so preview stays pure
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "学情简报预览",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.9f)
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.65f))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
                 )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("briefing_close_btn")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.28f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "关闭简报",
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            val mutedLabelColor = colorScheme.solidMutedTextOnSurface(0.76f)
-
-            // Chrono-Paper Atelier Vertical Study Briefing Poster
-            Surface(
-                shape = RoundedCornerShape(CampusRadius.sheet),
-                color = CampusDepth.editorialCardContainer(),
-                tonalElevation = 0.dp,
-                shadowElevation = if (CampusDepth.isDarkTheme()) 0.dp else 10.dp,
-                border = CampusDepth.hairlineBorder(emphasis = true),
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag("briefing_preview_card")
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .testTag("focus_briefing_dialog"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(
+                val mutedLabelColor = colorScheme.solidMutedTextOnSurface(0.76f)
+
+                // Chrono-Paper Atelier Vertical Study Briefing Poster
+                Surface(
+                    shape = RoundedCornerShape(CampusRadius.sheet),
+                    color = CampusDepth.editorialCardContainer(),
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (CampusDepth.isDarkTheme()) 0.dp else 10.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = CampusSpacing.xl, vertical = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(CampusSpacing.xl)
+                        .testTag("briefing_preview_card")
                 ) {
-                    // Header: Period & Date Range + Academic Week
-                    Column(verticalArrangement = Arrangement.spacedBy(CampusSpacing.xs)) {
-                        Text(
-                            text = briefing.periodLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.primary,
-                            letterSpacing = 1.2.sp
-                        )
-                        Text(
-                            text = "${briefing.dateRangeText} · ${briefing.academicWeekText}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = CampusSpacing.xl, vertical = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(CampusSpacing.xl)
+                    ) {
+                        // Modal Header cleanly anchored inside top of briefing card
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "学情简报预览",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${briefing.periodLabel} · ${briefing.dateRangeText} · ${briefing.academicWeekText}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.testTag("briefing_close_btn")
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(colorScheme.surfaceContainerHigh),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "关闭简报",
+                                        tint = colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
 
                     HorizontalDivider(
                         thickness = 0.6.dp,
@@ -517,6 +537,7 @@ fun FocusBriefingPreviewDialog(
                     )
                 }
             }
+        }
         }
     }
 }

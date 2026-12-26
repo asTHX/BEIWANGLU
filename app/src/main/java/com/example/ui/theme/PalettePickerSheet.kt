@@ -120,11 +120,6 @@ fun PalettePickerBottomSheet(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "PAPER & INK STUDIO",
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
                         text = "主题与纸墨工坊",
                         style = EmphasizedTypography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
@@ -312,23 +307,12 @@ fun PalettePickerBottomSheet(
             }
 
             // Section caption for Paper-Ink Palettes
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "纸墨护眼典藏 · 6 套静态色卡",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "PAPER-INK",
-                    style = ChronoTypography.eyebrowCode,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "纸墨护眼典藏 · 6 套静态色卡",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -580,11 +564,11 @@ private fun CustomSeedPaletteEntryCard(
 
     Surface(
         shape = CampusShapeTokens.large,
-        color = derivedScheme.surfaceContainerLow,
+        color = if (isSelected) derivedScheme.surfaceContainerLow else derivedScheme.surfaceContainer,
         border = if (isSelected) {
             BorderStroke(2.dp, derivedScheme.primary)
         } else {
-            BorderStroke(1.dp, derivedScheme.outlineVariant.copy(alpha = 0.72f))
+            null
         },
         modifier = Modifier
             .fillMaxWidth()
@@ -733,16 +717,14 @@ private fun PaperPalettePreviewCard(
     val tertiaryColor = previewScheme.tertiary
     val isNocturne = palette == CampusPalette.NOCTURNE_CARBON
 
-    OutlinedCard(
+    Surface(
         onClick = onClick,
         shape = CampusShapeTokens.large,
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = previewScheme.surfaceContainerLow
-        ),
+        color = if (isSelected) previewScheme.surfaceContainerLow else previewScheme.surfaceContainer,
         border = if (isSelected) {
             BorderStroke(2.dp, accentColor)
         } else {
-            BorderStroke(1.dp, previewScheme.outlineVariant)
+            null
         },
         modifier = modifier
             .heightIn(min = 112.dp)
@@ -762,7 +744,6 @@ private fun PaperPalettePreviewCard(
                         .fillMaxWidth()
                         .clip(CampusShapeTokens.small)
                         .background(previewScheme.surfaceContainerLowest)
-                        .border(0.75.dp, previewScheme.outlineVariant.copy(alpha = 0.65f), CampusShapeTokens.small)
                         .padding(horizontal = 10.dp, vertical = 10.dp)
                 ) {
                     Row(

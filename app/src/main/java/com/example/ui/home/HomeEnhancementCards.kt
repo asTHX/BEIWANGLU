@@ -416,8 +416,14 @@ fun MilestoneGroupProgressSection(
                                             )
                                             if (stageMemo.focusedMinutes > 0) {
                                                 Spacer(modifier = Modifier.width(6.dp))
+                                                val stageFocusText = if (stageMemo.estimatedPomodoros > 0) {
+                                                    val approxRounds = ((stageMemo.focusedMinutes + 12) / 25).coerceAtLeast(1)
+                                                    "已专注 ${stageMemo.focusedMinutes} 分钟 · 约 $approxRounds/${stageMemo.estimatedPomodoros} 轮"
+                                                } else {
+                                                    "已专注 ${stageMemo.focusedMinutes} 分钟"
+                                                }
                                                 Text(
-                                                    text = "${stageMemo.focusedMinutes}m",
+                                                    text = stageFocusText,
                                                     style = ChronoTypography.eyebrowCode,
                                                     color = MaterialTheme.colorScheme.solidMutedTextOnSurface(0.75f)
                                                 )
@@ -465,10 +471,9 @@ fun ProjectAccordionCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("project_accordion_${group.groupKey}"),
-        shape = MaterialTheme.shapes.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(
@@ -613,8 +618,14 @@ fun ProjectAccordionCard(
                                             )
                                         }
                                         if (stageMemo.focusedMinutes > 0) {
+                                            val stageFocusText = if (stageMemo.estimatedPomodoros > 0) {
+                                                val approxRounds = ((stageMemo.focusedMinutes + 12) / 25).coerceAtLeast(1)
+                                                "已专注 ${stageMemo.focusedMinutes} 分钟 · 约 $approxRounds/${stageMemo.estimatedPomodoros} 轮"
+                                            } else {
+                                                "已专注 ${stageMemo.focusedMinutes} 分钟"
+                                            }
                                             Text(
-                                                text = "${stageMemo.focusedMinutes}m",
+                                                text = stageFocusText,
                                                 style = ChronoTypography.eyebrowCode,
                                                 color = MaterialTheme.colorScheme.solidMutedTextOnSurface(0.75f)
                                             )
@@ -656,8 +667,7 @@ fun BatchActionToolbar(
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.24f)),
+        shape = CampusShapeTokens.largeIncreased,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("batch_action_toolbar")
@@ -696,9 +706,11 @@ fun BatchActionToolbar(
 
                 TextButton(
                     onClick = onExitBatchMode,
-                    modifier = Modifier.heightIn(min = 48.dp)
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("batch_exit_btn")
                 ) {
-                    Text("完成", style = EmphasizedTypography.labelLarge)
+                    Text("退出", style = EmphasizedTypography.labelLarge)
                 }
             }
 
@@ -721,7 +733,7 @@ fun BatchActionToolbar(
                 ) {
                     Icon(Icons.Filled.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("完成", style = EmphasizedTypography.labelMedium, maxLines = 1, softWrap = false)
+                    Text("标为完成", style = EmphasizedTypography.labelMedium, maxLines = 1, softWrap = false)
                 }
 
                 OutlinedButton(
@@ -740,7 +752,7 @@ fun BatchActionToolbar(
                 ) {
                     Icon(Icons.Filled.MoreTime, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("顺延+1天", style = EmphasizedTypography.labelMedium, maxLines = 1, softWrap = false)
+                    Text("顺延 +1 天", style = EmphasizedTypography.labelMedium, maxLines = 1, softWrap = false)
                 }
 
                 Button(

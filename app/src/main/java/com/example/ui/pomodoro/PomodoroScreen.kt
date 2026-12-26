@@ -219,9 +219,8 @@ fun PomodoroScreen(
                 ) {
                     Surface(
                         shape = CampusShapeTokens.pill,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)),
-                        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shadowElevation = 0.dp,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .clip(CampusShapeTokens.pill)
@@ -275,11 +274,11 @@ fun PomodoroScreen(
                         LiveBreathingDot(color = ringPrimaryColor, size = 6.dp)
                         Text(
                             text = when {
-                                engineState.isBreakActive -> "RESTING SANCTUARY"
-                                engineState.timerMode == PomodoroTimerMode.STOPWATCH -> "DEEP FLOW SESSION"
-                                else -> "FOCUS SANCTUARY"
+                                engineState.isBreakActive -> "休整片刻"
+                                engineState.timerMode == PomodoroTimerMode.STOPWATCH -> "心流正计时"
+                                else -> "沉浸专注中"
                             },
-                            style = ChronoTypography.eyebrowCode,
+                            style = MaterialTheme.typography.labelMedium,
                             color = ringPrimaryColor
                         )
                     }
@@ -690,7 +689,7 @@ fun PomodoroScreen(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.Add,
-                                                contentDescription = "加5分钟",
+                                                contentDescription = "加 5 分钟",
                                                 modifier = Modifier.size(15.dp)
                                             )
                                             Spacer(modifier = Modifier.width(2.dp))

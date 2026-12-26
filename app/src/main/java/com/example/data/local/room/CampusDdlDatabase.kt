@@ -38,6 +38,7 @@ data class MemoEntity(
     val priority: Long,
     val showInCountdown: Boolean = true,
     val focusedMinutes: Int = 0,
+    val estimatedPomodoros: Int = 0,
     val projectId: String = "",
     val projectTitle: String = "",
     val lastNotifiedStageMillis: Long = 0L,
@@ -64,6 +65,7 @@ data class MemoEntity(
         showInCountdown = showInCountdown,
         priority = priority,
         focusedMinutes = focusedMinutes,
+        estimatedPomodoros = estimatedPomodoros,
         projectId = projectId,
         projectTitle = projectTitle
     )
@@ -93,6 +95,7 @@ fun MemoItem.toEntity(
     priority = priority,
     showInCountdown = showInCountdown,
     focusedMinutes = focusedMinutes,
+    estimatedPomodoros = estimatedPomodoros,
     projectId = projectId,
     projectTitle = projectTitle,
     lastNotifiedStageMillis = lastNotifiedStageMillis,
@@ -222,7 +225,7 @@ interface CampusDdlDao {
 
 @Database(
     entities = [MemoEntity::class, CategoryEntity::class, FocusSessionEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class CampusDdlDatabase : RoomDatabase() {
@@ -287,6 +290,15 @@ abstract class CampusDdlDatabase : RoomDatabase() {
             }
         }
 
+        const val MIGRATION_5_6_SQL =
+            "ALTER TABLE memos ADD COLUMN estimatedPomodoros INTEGER NOT NULL DEFAULT 0"
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(MIGRATION_5_6_SQL)
+            }
+        }
+
         @Volatile
         private var INSTANCE: CampusDdlDatabase? = null
 
@@ -297,7 +309,13 @@ abstract class CampusDdlDatabase : RoomDatabase() {
                     CampusDdlDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                     .also { INSTANCE = it }
             }

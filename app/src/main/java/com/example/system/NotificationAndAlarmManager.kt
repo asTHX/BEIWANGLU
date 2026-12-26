@@ -365,23 +365,9 @@ object DDLNotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // Quick Action 1: 标记完成 (Mark Complete without opening the app)
-        val markCompleteIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
-            action = MemoAlarmScheduler.ACTION_MARK_COMPLETE
-            putExtra("memo_id", memoId)
-            putExtra("memo_title", title)
-            putExtra("notification_id", notificationId)
-        }
-        val markCompletePendingIntent = PendingIntent.getBroadcast(
-            context,
-            notificationId * 31 + 101,
-            markCompleteIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        // Quick Action 2: 延后10分钟 (Snooze 10 minutes without opening the app)
+        // Quick Action 1: 推迟 30 分钟 (Postpone reminder/deadline by 30 minutes without opening the app)
         val snoozeIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
-            action = MemoAlarmScheduler.ACTION_SNOOZE_10M
+            action = MemoAlarmScheduler.ACTION_SNOOZE_30M
             putExtra("memo_id", memoId)
             putExtra("memo_title", title)
             putExtra("memo_category", category)
@@ -396,6 +382,20 @@ object DDLNotificationHelper {
             context,
             notificationId * 31 + 102,
             snoozeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Quick Action 2: 标为完成 (Mark Complete without opening the app)
+        val markCompleteIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
+            action = MemoAlarmScheduler.ACTION_MARK_COMPLETE
+            putExtra("memo_id", memoId)
+            putExtra("memo_title", title)
+            putExtra("notification_id", notificationId)
+        }
+        val markCompletePendingIntent = PendingIntent.getBroadcast(
+            context,
+            notificationId * 31 + 101,
+            markCompleteIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -432,14 +432,14 @@ object DDLNotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .addAction(
-                android.R.drawable.checkbox_on_background,
-                "✓ 标记完成",
-                markCompletePendingIntent
+                android.R.drawable.ic_lock_idle_alarm,
+                "推迟 30 分钟",
+                snoozePendingIntent
             )
             .addAction(
-                android.R.drawable.ic_lock_idle_alarm,
-                "⏰ 延后10分钟",
-                snoozePendingIntent
+                android.R.drawable.checkbox_on_background,
+                "标为完成",
+                markCompletePendingIntent
             )
 
         if (category.isNotBlank()) {
@@ -584,11 +584,47 @@ object MemoAlarmScheduler {
     const val ACTION_MEMO_ALARM = "com.aistudio.campusddl.ACTION_MEMO_ALARM"
     const val ACTION_DAILY_PULSE = "com.aistudio.campusddl.ACTION_DAILY_PULSE"
     const val ACTION_MARK_COMPLETE = "com.aistudio.campusddl.ACTION_MARK_COMPLETE"
+    const val ACTION_SNOOZE_30M = "com.aistudio.campusddl.ACTION_SNOOZE_30M"
     const val ACTION_SNOOZE_10M = "com.aistudio.campusddl.ACTION_SNOOZE_10M"
     private const val DAILY_PULSE_REQUEST_CODE = 77001
     private const val MAX_CONTINUOUS_STAGES = 16
     const val SNOOZE_STAGE_INDEX = 99
     private val STANDARD_CASCADE_MINUTES = listOf(1440, 60, 30, 15, 5, 0)
+
+    /**
+     * Computes the postponed memo state for a notification snooze action:
+     * - Sets next reminderMillis = nowMillis + delayMinutes.
+     * - For timed tasks whose deadline is already due/overdue or within the snooze window,
+     *   also shifts deadlineMillis forward by delayMinutes so Home/Widget reflect the delay
+     *   without corrupting distant future exam deadlines.
+     */
+    fun computeSnoozedMemo(
+        memo: MemoItem,
+        delayMinutes: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): MemoItem {
+        val delayMs = delayMinutes.coerceAtLeast(1) * 60_000L
+        val nextReminderMs = nowMillis + delayMs
+        if (memo.isAllDay || memo.deadlineMillis <= 0L) {
+            return memo.copy(reminderMillis = nextReminderMs)
+        }
+        val shouldShiftDeadline = memo.deadlineMillis <= nextReminderMs
+        val newDeadline = if (shouldShiftDeadline) {
+            maxOf(nowMillis, memo.deadlineMillis) + delayMs
+        } else {
+            memo.deadlineMillis
+        }
+        val newStart = if (memo.startTimeMillis > 0L && memo.startTimeMillis >= newDeadline) {
+            (newDeadline - 30 * 60_000L).coerceAtLeast(0L)
+        } else {
+            memo.startTimeMillis
+        }
+        return memo.copy(
+            startTimeMillis = newStart,
+            deadlineMillis = newDeadline,
+            reminderMillis = nextReminderMs
+        )
+    }
 
     /**
      * Computes the next upcoming daily auto-wake pulse timestamp:
@@ -1388,39 +1424,70 @@ class MemoAlarmReceiver : BroadcastReceiver() {
                 }
             }
 
+            MemoAlarmScheduler.ACTION_SNOOZE_30M,
             MemoAlarmScheduler.ACTION_SNOOZE_10M -> {
                 val memoId = intent.getStringExtra("memo_id") ?: return
-                val title = intent.getStringExtra("memo_title") ?: "备忘提醒"
-                val category = intent.getStringExtra("memo_category") ?: ""
-                val content = intent.getStringExtra("memo_content") ?: ""
-                val deadlineMillis = intent.getLongExtra("deadline_millis", 0L)
-                val isAllDay = intent.getBooleanExtra("is_all_day", false)
-                val startTimeMillis = intent.getLongExtra("start_time_millis", 0L)
-                val reminderMode = intent.getStringExtra("reminder_mode") ?: "NOTIFICATION"
+                val fallbackTitle = intent.getStringExtra("memo_title") ?: "备忘提醒"
+                val fallbackCategory = intent.getStringExtra("memo_category") ?: ""
+                val fallbackContent = intent.getStringExtra("memo_content") ?: ""
+                val fallbackDeadlineMillis = intent.getLongExtra("deadline_millis", 0L)
+                val fallbackIsAllDay = intent.getBooleanExtra("is_all_day", false)
+                val fallbackStartTimeMillis = intent.getLongExtra("start_time_millis", 0L)
+                val fallbackReminderMode = intent.getStringExtra("reminder_mode") ?: "NOTIFICATION"
                 val notificationId = intent.getIntExtra("notification_id", memoId.hashCode())
+                val delayMinutes = if (action == MemoAlarmScheduler.ACTION_SNOOZE_10M) 10 else 30
 
-                DDLNotificationHelper.cancelNotification(context, notificationId)
-                MemoAlarmScheduler.scheduleSnoozeReminder(
-                    context = context,
-                    memoId = memoId,
-                    title = title,
-                    category = category,
-                    content = content,
-                    deadlineMillis = deadlineMillis,
-                    isAllDay = isAllDay,
-                    startTimeMillis = startTimeMillis,
-                    reminderMode = reminderMode,
-                    delayMinutes = 10
-                )
-                DDLNotificationHelper.emitInAppBanner(
-                    WeChatBannerMessage(
-                        id = memoId,
-                        senderTitle = title,
-                        category = category,
-                        title = title,
-                        body = "已延后 10 分钟再次提醒"
-                    )
-                )
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        DDLNotificationHelper.cancelNotification(context, notificationId)
+                        val now = System.currentTimeMillis()
+                        val snapshot = LocalMemoStore.readMemosSnapshotDirect(context)
+                        val liveMemo = snapshot.firstOrNull { it.id == memoId }
+                        val snoozedMemo = if (liveMemo != null && !liveMemo.isCompleted) {
+                            MemoAlarmScheduler.computeSnoozedMemo(
+                                memo = liveMemo,
+                                delayMinutes = delayMinutes,
+                                nowMillis = now
+                            ).also { updated ->
+                                LocalMemoStore.updateMemoDirect(context, updated)
+                            }
+                        } else {
+                            null
+                        }
+
+                        MemoAlarmScheduler.scheduleSnoozeReminder(
+                            context = context,
+                            memoId = memoId,
+                            title = snoozedMemo?.title ?: fallbackTitle,
+                            category = snoozedMemo?.category ?: fallbackCategory,
+                            content = snoozedMemo?.plainContent ?: fallbackContent,
+                            deadlineMillis = snoozedMemo?.deadlineMillis ?: fallbackDeadlineMillis,
+                            isAllDay = snoozedMemo?.isAllDay ?: fallbackIsAllDay,
+                            startTimeMillis = snoozedMemo?.startTimeMillis ?: fallbackStartTimeMillis,
+                            reminderMode = snoozedMemo?.reminderMode?.ifBlank { fallbackReminderMode }
+                                ?: fallbackReminderMode,
+                            delayMinutes = delayMinutes
+                        )
+
+                        val refreshedMemos = LocalMemoStore.readMemosSnapshotDirect(context)
+                        DDLNotificationHelper.updateOngoingDDLNotification(context, refreshedMemos)
+                        DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, refreshedMemos)
+                        DDLNotificationHelper.emitInAppBanner(
+                            WeChatBannerMessage(
+                                id = memoId,
+                                senderTitle = snoozedMemo?.title ?: fallbackTitle,
+                                category = snoozedMemo?.category ?: fallbackCategory,
+                                title = snoozedMemo?.title ?: fallbackTitle,
+                                body = "已推迟 $delayMinutes 分钟再次提醒"
+                            )
+                        )
+                    } catch (e: Exception) {
+                        Log.w("MemoAlarmReceiver", "Failed to snooze reminder by $delayMinutes minutes", e)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
             }
 
             MemoAlarmScheduler.ACTION_DAILY_PULSE,

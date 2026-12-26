@@ -134,6 +134,7 @@ class LocalMemoStore(context: Context) {
         showInCountdown: Boolean = true,
         priority: Long = 1L,
         focusedMinutes: Int = 0,
+        estimatedPomodoros: Int = 0,
         projectId: String = "",
         projectTitle: String = ""
     ): String {
@@ -159,6 +160,7 @@ class LocalMemoStore(context: Context) {
             showInCountdown = showInCountdown,
             priority = priority.coerceIn(0L, 3L),
             focusedMinutes = focusedMinutes.coerceAtLeast(0),
+            estimatedPomodoros = estimatedPomodoros.coerceIn(0, 12),
             projectId = projectId.trim().take(100),
             projectTitle = projectTitle.trim().take(120)
         )
@@ -188,6 +190,7 @@ class LocalMemoStore(context: Context) {
                 location = memo.location.trim().take(200),
                 priority = memo.priority.coerceIn(0L, 3L),
                 focusedMinutes = memo.focusedMinutes.coerceAtLeast(0),
+                estimatedPomodoros = memo.estimatedPomodoros.coerceIn(0, 12),
                 projectId = memo.projectId.trim().take(100),
                 projectTitle = memo.projectTitle.trim().take(120)
             )
@@ -297,7 +300,7 @@ class LocalMemoStore(context: Context) {
         }
         val focusSessions = _focusSessionsFlow.value
         val root = JSONObject()
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("exportedAtMillis", System.currentTimeMillis())
 
         val memosArray = JSONArray()
@@ -324,6 +327,7 @@ class LocalMemoStore(context: Context) {
                     put("showInCountdown", item.showInCountdown)
                     put("priority", item.priority)
                     put("focusedMinutes", item.focusedMinutes)
+                    put("estimatedPomodoros", item.estimatedPomodoros)
                     put("projectId", item.projectId)
                     put("projectTitle", item.projectTitle)
                 }
@@ -524,6 +528,7 @@ class LocalMemoStore(context: Context) {
             showInCountdown = obj.optBoolean("showInCountdown", true),
             priority = obj.optLong("priority", 1L).coerceIn(0L, 3L),
             focusedMinutes = obj.optInt("focusedMinutes", 0).coerceAtLeast(0),
+            estimatedPomodoros = obj.optInt("estimatedPomodoros", 0).coerceIn(0, 12),
             projectId = obj.optString("projectId", "").trim().take(100),
             projectTitle = obj.optString("projectTitle", "").trim().take(120)
         )
@@ -599,6 +604,7 @@ class LocalMemoStore(context: Context) {
                 put("showInCountdown", item.showInCountdown)
                 put("priority", item.priority)
                 put("focusedMinutes", item.focusedMinutes)
+                put("estimatedPomodoros", item.estimatedPomodoros)
                 put("projectId", item.projectId)
                 put("projectTitle", item.projectTitle)
             }
@@ -637,6 +643,7 @@ class LocalMemoStore(context: Context) {
                         showInCountdown = obj.optBoolean("showInCountdown", true),
                         priority = obj.optLong("priority", 1L),
                         focusedMinutes = obj.optInt("focusedMinutes", 0).coerceAtLeast(0),
+                        estimatedPomodoros = obj.optInt("estimatedPomodoros", 0).coerceIn(0, 12),
                         projectId = obj.optString("projectId", "").trim().take(100),
                         projectTitle = obj.optString("projectTitle", "").trim().take(120)
                     )
@@ -739,6 +746,7 @@ class LocalMemoStore(context: Context) {
                     location = memo.location.trim().take(200),
                     priority = memo.priority.coerceIn(0L, 3L),
                     focusedMinutes = memo.focusedMinutes.coerceAtLeast(0),
+                    estimatedPomodoros = memo.estimatedPomodoros.coerceIn(0, 12),
                     projectId = memo.projectId.trim().take(100),
                     projectTitle = memo.projectTitle.trim().take(120)
                 )

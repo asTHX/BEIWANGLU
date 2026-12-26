@@ -164,9 +164,7 @@ fun SmartDdlReminderSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = CampusSpacing.xl),
+                .padding(horizontal = com.example.ui.theme.AtelierDimens.SheetHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // 1. Header Row
@@ -176,11 +174,6 @@ fun SmartDdlReminderSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "GRADIENT ALARM ENGINE",
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                     Text(
                         text = "DDL 智能提醒梯度",
                         style = EmphasizedTypography.headlineSmall,
@@ -889,6 +882,8 @@ fun SmartDdlReminderSheet(
                         .testTag("smart_ddl_sync_native_clock_btn")
                 )
             }
+
+            Spacer(modifier = Modifier.navigationBarsPadding().height(24.dp))
         }
     }
 }

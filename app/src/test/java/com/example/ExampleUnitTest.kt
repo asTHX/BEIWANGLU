@@ -139,13 +139,13 @@ class ExampleUnitTest {
     @Test
     fun memoTimeEngine_formatRemainingTime_underOneHourAndOverOneHour() {
         // Under 1 hour
-        assertEquals("25分钟", com.example.system.MemoTimeEngine.formatRemainingTime(25 * 60_000L))
+        assertEquals("25 分钟", com.example.system.MemoTimeEngine.formatRemainingTime(25 * 60_000L))
         // Exactly 1 hour
-        assertEquals("1小时", com.example.system.MemoTimeEngine.formatRemainingTime(60 * 60_000L))
+        assertEquals("1 小时", com.example.system.MemoTimeEngine.formatRemainingTime(60 * 60_000L))
         // 1 hour and minutes
-        assertEquals("1小时15分钟", com.example.system.MemoTimeEngine.formatRemainingTime(75 * 60_000L))
+        assertEquals("1 小时 15 分钟", com.example.system.MemoTimeEngine.formatRemainingTime(75 * 60_000L))
         // Multiple hours
-        assertEquals("2小时30分钟", com.example.system.MemoTimeEngine.formatRemainingTime(150 * 60_000L))
+        assertEquals("2 小时 30 分钟", com.example.system.MemoTimeEngine.formatRemainingTime(150 * 60_000L))
     }
 
     @Test
@@ -184,7 +184,7 @@ class ExampleUnitTest {
             content = "高数作业",
             stageTargetMillis = t50
         )
-        assertEquals("时间已过半 · 距结束还有 1小时", body50)
+        assertEquals("时间已过半 · 距结束还有 1 小时", body50)
 
         // Stage 2 (75% elapsed, 30 minutes remaining -> "距结束仅剩 X 分钟")
         val body75 = com.example.system.MemoTimeEngine.formatTriggeredAlarmBody(
@@ -194,7 +194,7 @@ class ExampleUnitTest {
             content = "高数作业",
             stageTargetMillis = t75
         )
-        assertEquals("距结束仅剩 30分钟", body75)
+        assertEquals("距结束仅剩 30 分钟", body75)
     }
 
     @Test
@@ -203,17 +203,17 @@ class ExampleUnitTest {
         assertEquals(listOf(4320, 1440, 180, 60), parsed)
         assertEquals("4320,1440,180,60", com.example.system.SmartDdlReminderConfig.serializeTiersCsv(parsed))
 
-        assertEquals("提前 3天", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(4320, withPrefix = true))
-        assertEquals("3天前", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(4320, withPrefix = false))
-        assertEquals("提前 1天6小时", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(1800, withPrefix = true))
-        assertEquals("3小时前", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(180, withPrefix = false))
-        assertEquals("30分钟前", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(30, withPrefix = false))
+        assertEquals("提前 3 天", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(4320, withPrefix = true))
+        assertEquals("3 天前", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(4320, withPrefix = false))
+        assertEquals("提前 1 天 6 小时", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(1800, withPrefix = true))
+        assertEquals("3 小时前", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(180, withPrefix = false))
+        assertEquals("30 分钟前", com.example.system.SmartDdlReminderConfig.formatOffsetLabel(30, withPrefix = false))
 
         val config = com.example.system.SmartDdlReminderConfig(
             enabled = true,
             tiersMinutes = listOf(180, 4320, 1440, 30)
         ).normalized()
-        assertEquals("3天 · 1天 · 3小时 · 30分", config.formatCompactSummary())
+        assertEquals("3 天 · 1 天 · 3 小时 · 30 分", config.formatCompactSummary())
     }
 
     @Test

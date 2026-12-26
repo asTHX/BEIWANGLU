@@ -74,6 +74,7 @@ import com.example.ui.components.AtelierDialog
 import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.AtelierTextField
 import com.example.ui.components.MemoImageAttachmentCard
+import com.example.ui.components.horizontalFadingEdge
 import com.example.ui.components.parseCategoryColor
 import com.example.ui.components.parseCategoryInkColor
 import com.example.ui.theme.CampusDepth
@@ -307,8 +308,10 @@ internal fun EditorPinnedFormattingDock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .horizontalFadingEdge()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(start = 12.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -392,7 +395,7 @@ private fun FormatDockPill(
         },
         border = CampusDepth.hairlineBorder(emphasis = selected),
         modifier = Modifier
-            .minimumInteractiveComponentSize()
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .clip(CampusShapeTokens.pill)
             .clickable(role = Role.Button, onClick = onClick)
             .testTag(testTag)
@@ -400,7 +403,7 @@ private fun FormatDockPill(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Icon(
                 imageVector = icon,
@@ -429,7 +432,9 @@ private fun FormatDockIconToggle(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.testTag(testTag)
+        modifier = Modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag(testTag)
     ) {
         Surface(
             shape = CircleShape,
@@ -779,8 +784,9 @@ internal fun EditorNoticeExtractDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "LIVE PREVIEW · 本地秒级识别",
-                            style = ChronoTypography.eyebrowCode,
+                            text = "实时预览 · 本地秒级识别",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(

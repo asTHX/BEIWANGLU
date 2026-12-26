@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -319,20 +321,33 @@ fun CorePermissionGuideDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
-                                LinearProgressIndicator(
-                                    progress = { animatedProgress },
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(CircleShape),
-                                    color = if (allReady) {
-                                        extendedColors.success
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
-                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    strokeCap = StrokeCap.Round
-                                )
+                                        .testTag("perm_guide_segmented_progress"),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    repeat(3) { index ->
+                                        val isSegmentGranted = index < readyCount
+                                        val segmentColor by animateColorAsState(
+                                            targetValue = if (isSegmentGranted) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHighest
+                                            },
+                                            animationSpec = tween(240),
+                                            label = "perm_segment_$index"
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(4.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(segmentColor)
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -380,7 +395,7 @@ fun CorePermissionGuideDialog(
                             }
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(20.dp))
                     }
                 }
 
@@ -392,7 +407,8 @@ fun CorePermissionGuideDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding(),
+                            .navigationBarsPadding()
+                            .padding(bottom = 16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         HorizontalDivider(

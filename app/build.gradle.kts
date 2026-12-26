@@ -17,8 +17,10 @@ android {
     applicationId = "com.aistudio.campusddl.hvaxrb"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "2.5.1"
+    val cliVersionCode = providers.gradleProperty("appVersionCode").orNull?.toIntOrNull()
+    val cliVersionName = providers.gradleProperty("appVersionName").orNull?.takeIf { it.isNotBlank() }
+    versionCode = cliVersionCode ?: 4
+    versionName = cliVersionName ?: "2.6.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

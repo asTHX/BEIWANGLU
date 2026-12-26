@@ -101,8 +101,10 @@ import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.MinimalistLineArtEmptyState
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.components.campusPressable
+import com.example.ui.components.horizontalFadingEdge
 import com.example.ui.components.parseCategoryColor
 import com.example.ui.components.parseCategoryInkColor
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -214,7 +216,7 @@ fun DeadlineCountdownWallSheet(
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 28.dp)
                 .testTag("ddl_countdown_wall_sheet"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -256,7 +258,9 @@ fun DeadlineCountdownWallSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -552,8 +556,9 @@ private fun DeadlineHeroSpotlightTicket(
                     ) {
                         LiveBreathingDot(color = accentColor, size = 6.dp)
                         Text(
-                            text = "PRIORITY 01 · ${readout.statusBadge}",
-                            style = ChronoTypography.eyebrowCode,
+                            text = "首要截止 · ${readout.statusBadge}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
                             color = accentColor
                         )
                     }
@@ -678,7 +683,7 @@ private fun DeadlineHeroSpotlightTicket(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "点击票面查看完整详情",
+                        text = "点击卡片查看完整统计",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
                     )
@@ -909,7 +914,7 @@ fun ProcrastinationBreakerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 28.dp)
                 .testTag("procrastination_breaker_sheet"),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1283,7 +1288,7 @@ fun TaskTemplateLibrarySheet(
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 28.dp)
                 .testTag("task_template_library_sheet"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1299,16 +1304,17 @@ fun TaskTemplateLibrarySheet(
                 ) {
                     Text(
                         text = "共 ${templates.size} 套模板",
-                        style = ChronoTypography.eyebrowCode,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "高频任务模板库",
+                        text = "高频任务模板",
                         style = EmphasizedTypography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "套用标准学业流程，一键拆解成项目清单",
+                        text = "一键套用学业流程模板",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1373,7 +1379,7 @@ fun TaskTemplateLibrarySheet(
                     MinimalistLineArtEmptyState(
                         motif = EmptyStateMotif.NOTES,
                         title = "暂无保存的模板",
-                        subtitle = "可恢复内置论文/复习/实验流程模板，或自定义专属 SOP",
+                        subtitle = "一键套用学业流程模板，或自定义专属任务流程",
                         actionLabel = "恢复内置模板",
                         onAction = {
                             templates = StudyTemplateStore.resetBuiltIns(context)
@@ -1664,7 +1670,9 @@ private fun TemplateEditorDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     availableCategories.forEach { cat ->
@@ -1700,7 +1708,7 @@ private fun TemplateEditorDialog(
                             onClick = { if (defaultDays > 1) defaultDays -= 1 },
                             enabled = defaultDays > 1
                         ) {
-                            Icon(Icons.Filled.Remove, contentDescription = "减少1天", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Remove, contentDescription = "减少 1 天", modifier = Modifier.size(18.dp))
                         }
                         Text(
                             text = "${defaultDays} 天",
@@ -1712,7 +1720,7 @@ private fun TemplateEditorDialog(
                             onClick = { if (defaultDays < 60) defaultDays += 1 },
                             enabled = defaultDays < 60
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = "增加1天", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Add, contentDescription = "增加 1 天", modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1724,7 +1732,7 @@ private fun TemplateEditorDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "SOP 流程步骤 (${stepsList.size}/10)",
+                    text = "任务步骤（${stepsList.size}/10）",
                     style = EmphasizedTypography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1881,7 +1889,9 @@ private fun ApplyTemplateConfigDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     availableCategories.forEach { cat ->

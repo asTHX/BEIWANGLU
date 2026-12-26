@@ -89,6 +89,7 @@ import com.example.ui.components.AtelierTextField
 import com.example.ui.components.AtelierTonalButton
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.components.parseCategoryInkColor
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -189,11 +190,6 @@ fun AmbientSoundBottomSheet(
                         }
                     }
                     Column {
-                        Text(
-                            text = "SOUNDSCAPE STUDIO",
-                            style = ChronoTypography.eyebrowCode,
-                            color = accentColor
-                        )
                         Text(
                             text = "专注声景与本地音效",
                             style = EmphasizedTypography.titleMedium,
@@ -753,11 +749,6 @@ fun FocusSessionSummaryDialog(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "SESSION COMPLETE",
-                        style = ChronoTypography.eyebrowCode,
-                        color = extendedColors.success
-                    )
-                    Text(
                         text = "本轮专注圆满完成",
                         style = EmphasizedTypography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface
@@ -766,11 +757,8 @@ fun FocusSessionSummaryDialog(
 
                 // Hero Tabular Duration Seal
                 Surface(
-                    color = CampusDepth.editorialCardContainer(),
-                    shape = MaterialTheme.shapes.large,
-                    border = CampusDepth.hairlineBorder(
-                        highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-                    ),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = CampusShapeTokens.largeIncreased,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1046,22 +1034,15 @@ fun TaskBindingBottomSheet(
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "BIND FOCUS TARGET",
-                    style = ChronoTypography.eyebrowCode,
-                    color = accentColor
-                )
-                Text(
-                    text = "关联专注事项",
-                    style = EmphasizedTypography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            Text(
+                text = "关联专注事项",
+                style = EmphasizedTypography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             // Free focus option
             val isFreeSelected = boundMemo == null
@@ -1211,27 +1192,19 @@ fun FocusPreferencesBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "SESSION PREFERENCES",
-                    style = ChronoTypography.eyebrowCode,
-                    color = accentColor
-                )
-                Text(
-                    text = "专注偏好",
-                    style = EmphasizedTypography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
+            Text(
+                text = "专注偏好",
+                style = EmphasizedTypography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = CampusDepth.editorialCardContainer(),
-                border = CampusDepth.hairlineBorder(),
+                shape = CampusShapeTokens.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(

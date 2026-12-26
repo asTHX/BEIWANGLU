@@ -14,16 +14,33 @@ import androidx.core.graphics.ColorUtils
 import com.example.MainActivity
 import com.example.R
 import com.example.data.local.LocalMemoStore
+import com.example.data.local.room.CampusDdlDatabase
 import com.example.data.model.MemoItem
 import com.example.system.CampusAcademicHelper
 import com.example.system.MemoAlarmReceiver
 import com.example.system.MemoAlarmScheduler
 import com.example.system.MemoLifecyclePhase
 import com.example.system.MemoTimeEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
 class DDLAppWidgetProvider : AppWidgetProvider() {
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        val pendingResult = goAsync()
+        val appCtx = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                refreshFromDatabaseAndUpdate(appCtx, null)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
 
     override fun onUpdate(
         context: Context,
@@ -32,6 +49,16 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
     ) {
         for (appWidgetId in appWidgetIds) {
             updateSingleWidget(context, appWidgetManager, appWidgetId)
+        }
+        val pendingResult = goAsync()
+        val appCtx = context.applicationContext
+        val idsCopy = appWidgetIds.copyOf()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                refreshFromDatabaseAndUpdate(appCtx, idsCopy)
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 
@@ -111,7 +138,7 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
             R.id.widget_row_4_check_icon
         )
 
-        fun syncWidgetCacheAndRefresh(context: Context, memos: List<MemoItem>) {
+        private fun writeWidgetCache(context: Context, memos: List<MemoItem>) {
             val activeMemos = memos.filter { !it.isCompleted }
                 .map { MemoTimeEngine.normalizeMemoBounds(it) }
                 .sortedWith(
@@ -141,8 +168,42 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
                 .putString(KEY_MEMOS_SNAPSHOT, jsonArray.toString())
                 .putInt("active_total_count", activeMemos.size)
                 .apply()
+        }
 
+        fun syncWidgetCacheAndRefresh(context: Context, memos: List<MemoItem>) {
+            writeWidgetCache(context, memos)
             requestWidgetUpdate(context)
+        }
+
+        suspend fun refreshFromDatabaseAndUpdate(
+            context: Context,
+            appWidgetIds: IntArray? = null
+        ) {
+            val appCtx = context.applicationContext
+            val memos = runCatching {
+                val roomMemos = CampusDdlDatabase.getInstance(appCtx)
+                    .campusDdlDao()
+                    .getAllMemosSnapshot()
+                    .map { it.toDomain() }
+                if (roomMemos.isNotEmpty()) {
+                    roomMemos
+                } else {
+                    LocalMemoStore(appCtx).getMemosSnapshot()
+                }
+            }.getOrElse {
+                runCatching { LocalMemoStore(appCtx).getMemosSnapshot() }.getOrDefault(emptyList())
+            }
+
+            writeWidgetCache(appCtx, memos)
+
+            val manager = AppWidgetManager.getInstance(appCtx)
+            val targetIds = appWidgetIds?.takeIf { it.isNotEmpty() }
+                ?: manager.getAppWidgetIds(ComponentName(appCtx, DDLAppWidgetProvider::class.java))
+            if (targetIds != null && targetIds.isNotEmpty()) {
+                for (id in targetIds) {
+                    updateSingleWidget(appCtx, manager, id)
+                }
+            }
         }
 
         fun pinOrRefreshWidget(context: Context, memos: List<MemoItem>): Boolean {
@@ -283,10 +344,23 @@ class DDLAppWidgetProvider : AppWidgetProvider() {
             )
             views.setImageViewBitmap(R.id.widget_spotlight_bg_image, spotlightBgBitmap)
 
-            // Header colors & circular '+' quick-add button styling
+            // Header colors & circular '+' quick-add button styling (rendered as bitmaps to avoid OEM tint bugs)
             views.setTextColor(R.id.widget_header_title, palette.secondaryTextArgb)
-            applyTint(views, R.id.widget_add_memo_bg, palette.addBtnBgArgb)
-            applyTint(views, R.id.widget_add_memo_icon, palette.addBtnIconArgb)
+            views.setImageViewBitmap(
+                R.id.widget_add_memo_bg,
+                WidgetThemeRenderer.renderCircleButtonBitmap(
+                    sizeDp = 28,
+                    fillArgb = palette.addBtnBgArgb,
+                    strokeArgb = palette.addBtnBorderArgb
+                )
+            )
+            views.setImageViewBitmap(
+                R.id.widget_add_memo_icon,
+                WidgetThemeRenderer.renderPlusIconBitmap(
+                    sizeDp = 15,
+                    strokeArgb = palette.addBtnIconArgb
+                )
+            )
 
             // Wire circular '+' quick-add button
             val quickAddIntent = Intent(context, MainActivity::class.java).apply {

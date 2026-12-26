@@ -35,8 +35,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +61,7 @@ import com.example.ui.components.EmptyStateMotif
 import com.example.ui.components.MinimalistLineArtEmptyState
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.home.MemoCardContent
+import com.example.ui.home.MemoCompletionSafeguardDialog
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -102,6 +105,20 @@ fun CalendarScreen(
     }
 
     val coroutineScope = rememberCoroutineScope()
+    var pendingCompleteMemo by remember { mutableStateOf<MemoItem?>(null) }
+
+    val handleCalendarToggleComplete: (MemoItem) -> Unit = { targetMemo ->
+        val unchecked = if (!targetMemo.isCompleted) {
+            com.example.data.model.ChecklistSafeguardParser.extractUncheckedItems(targetMemo.plainContent)
+        } else {
+            emptyList()
+        }
+        if (!targetMemo.isCompleted && unchecked.isNotEmpty()) {
+            pendingCompleteMemo = targetMemo
+        } else {
+            onToggleComplete(targetMemo)
+        }
+    }
 
     val baseMonthCal = remember {
         Calendar.getInstance().apply {
@@ -384,8 +401,8 @@ fun CalendarScreen(
                 ) { (dateMs, taskCount) ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "DAY SCHEDULE · $taskCount 项截止",
-                            style = ChronoTypography.eyebrowCode,
+                            text = "当日日程 · $taskCount 项截止",
+                            style = MaterialTheme.typography.labelMedium,
                             color = if (taskCount > 0) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -441,7 +458,7 @@ fun CalendarScreen(
                     memo = memo,
                     currentTimeMillis = currentTimeMillis,
                     compactMode = compactCardMode,
-                    onToggleComplete = { onToggleComplete(memo) },
+                    onToggleComplete = { handleCalendarToggleComplete(memo) },
                     onTogglePin = { onTogglePin(memo) },
                     onPostponeOneDay = { onPostponeOneDay(memo) },
                     onPostponeByHours = { hours -> onPostponeByHours(memo, hours) },
@@ -456,6 +473,22 @@ fun CalendarScreen(
         item(key = "calendar_bottom_spacer") {
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    pendingCompleteMemo?.let { memoToComplete ->
+        MemoCompletionSafeguardDialog(
+            memo = memoToComplete,
+            onDismiss = { pendingCompleteMemo = null },
+            onReturnToCheck = {
+                pendingCompleteMemo = null
+                onEditMemo(memoToComplete)
+            },
+            onConfirmComplete = {
+                pendingCompleteMemo = null
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onToggleComplete(memoToComplete)
+            }
+        )
     }
 }
 

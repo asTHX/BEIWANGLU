@@ -11,5 +11,7 @@
     <string name="notification_channel_pomodoro_ongoing_desc">在通知栏实时展示专注或休息倒计时进度及暂停/结束快捷操作</string>
     <string name="notification_channel_pomodoro_complete_name">番茄专注完成提醒</string>
     <string name="notification_channel_pomodoro_complete_desc">专注或休息阶段结束时触发系统提示音与震动提醒</string>
+    <string name="share_extract_ddl_label">提取到学途 DDL</string>
+    <string name="process_text_extract_ddl_label">提取为 DDL</string>
     <string name="default_web_client_id" translatable="false"></string>
 </resources>

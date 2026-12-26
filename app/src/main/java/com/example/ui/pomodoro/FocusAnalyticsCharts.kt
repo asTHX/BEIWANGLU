@@ -1,6 +1,7 @@
 package com.example.ui.pomodoro
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +34,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,10 +128,9 @@ fun FocusActivityHeatmapCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("chart_focus_heatmap_card"),
-        shape = MaterialTheme.shapes.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(
@@ -148,21 +152,14 @@ fun FocusActivityHeatmapCard(
                         tint = primaryColor,
                         modifier = Modifier.size(18.dp)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "28-DAY CADENCE",
-                            style = ChronoTypography.eyebrowCode,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "近 4 周专注热力图",
-                            style = EmphasizedTypography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "近 4 周专注热力图",
+                        style = EmphasizedTypography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 Text(
-                    text = if (peakMinutes > 0) "活跃 ${activeDays}天 · 峰值 ${peakMinutes}m" else "活跃 0天",
+                    text = if (peakMinutes > 0) "活跃 $activeDays 天 · 峰值 ${peakMinutes}m" else "活跃 0 天",
                     style = ChronoTypography.telemetryPill,
                     color = if (activeDays > 0) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -185,10 +182,20 @@ fun FocusActivityHeatmapCard(
             }
 
             // 4 x 7 architectural grid rendered on a single GPU Canvas (1 node instead of 28+ Boxes)
-            val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-            val subtleBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+            val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
             val legendShape = remember { RoundedCornerShape(3.dp) }
             val rowCount = ((days.size + 6) / 7).coerceAtLeast(1)
+            val selectedDayIndex = days.indexOfFirst { it.isSelected }
+            val selectedCellScale = remember { androidx.compose.animation.core.Animatable(1.04f) }
+            androidx.compose.runtime.LaunchedEffect(selectedDayIndex) {
+                selectedCellScale.snapTo(1.0f)
+                selectedCellScale.animateTo(
+                    targetValue = 1.04f,
+                    animationSpec = androidx.compose.animation.core.spring(
+                        stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                    )
+                )
+            }
 
             Canvas(
                 modifier = Modifier
@@ -215,17 +222,21 @@ fun FocusActivityHeatmapCard(
                 val cellW = ((size.width - gapPx * 6f) / 7f).coerceAtLeast(1f)
                 val cellH = ((size.height - gapPx * (rowCount - 1)) / rowCount).coerceAtLeast(1f)
                 val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
-                val selectedStroke = Stroke(width = 1.6.dp.toPx())
-                val todayStroke = Stroke(width = 1.1.dp.toPx())
-                val normalStroke = Stroke(width = 0.6.dp.toPx())
+                val selectedStroke = Stroke(width = 2.dp.toPx())
+                val todayDotRadius = 2.dp.toPx()
 
-                days.forEachIndexed { idx, cell ->
+                fun drawHeatmapCell(idx: Int, scale: Float) {
+                    val cell = days[idx]
                     val row = idx / 7
                     val col = idx % 7
                     val left = col * (cellW + gapPx)
                     val top = row * (cellH + gapPx)
-                    val topLeft = Offset(left, top)
-                    val cellSize = Size(cellW, cellH)
+                    val scaledW = cellW * scale
+                    val scaledH = cellH * scale
+                    val drawLeft = left - (scaledW - cellW) / 2f
+                    val drawTop = top - (scaledH - cellH) / 2f
+                    val topLeft = Offset(drawLeft, drawTop)
+                    val cellSize = Size(scaledW, scaledH)
 
                     drawRoundRect(
                         color = heatColor(cell.minutes),
@@ -233,21 +244,34 @@ fun FocusActivityHeatmapCard(
                         size = cellSize,
                         cornerRadius = corner
                     )
-                    drawRoundRect(
-                        color = when {
-                            cell.isSelected -> onSurfaceColor
-                            cell.isToday -> primaryColor
-                            else -> subtleBorderColor
-                        },
-                        topLeft = topLeft,
-                        size = cellSize,
-                        cornerRadius = corner,
-                        style = when {
-                            cell.isSelected -> selectedStroke
-                            cell.isToday -> todayStroke
-                            else -> normalStroke
-                        }
-                    )
+                    if (cell.isSelected) {
+                        drawRoundRect(
+                            color = primaryColor,
+                            topLeft = topLeft,
+                            size = cellSize,
+                            cornerRadius = corner,
+                            style = selectedStroke
+                        )
+                    }
+                    if (cell.isToday) {
+                        drawCircle(
+                            color = if (cell.minutes >= 60) onPrimaryColor else primaryColor,
+                            radius = todayDotRadius,
+                            center = Offset(
+                                x = drawLeft + scaledW / 2f,
+                                y = drawTop + scaledH - 4.5.dp.toPx()
+                            )
+                        )
+                    }
+                }
+
+                days.forEachIndexed { idx, cell ->
+                    if (!cell.isSelected) {
+                        drawHeatmapCell(idx, 1.0f)
+                    }
+                }
+                if (selectedDayIndex in days.indices) {
+                    drawHeatmapCell(selectedDayIndex, selectedCellScale.value)
                 }
             }
 
@@ -336,10 +360,9 @@ fun Last7DaysBarChartCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("chart_7day_bar_card"),
-        shape = MaterialTheme.shapes.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -358,18 +381,11 @@ fun Last7DaysBarChartCard(
                         tint = primaryColor,
                         modifier = Modifier.size(18.dp)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "7-DAY TREND",
-                            style = ChronoTypography.eyebrowCode,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "近 7 天专注时长趋势",
-                            style = EmphasizedTypography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "近 7 天专注时长趋势",
+                        style = EmphasizedTypography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 Surface(
                     color = primaryColor.copy(alpha = 0.12f),
@@ -575,6 +591,204 @@ fun Last7DaysBarChartCard(
 }
 
 /**
+ * M3E grouped horizontal proportion bar module: 分类投入分布
+ * Supports switching between current period (本周期) and cumulative all-time (累计) focus minutes.
+ */
+@Composable
+fun CategoryInvestmentBarsCard(
+    periodSlices: List<CategorySlice>,
+    periodTotalMinutes: Int,
+    periodLabel: String,
+    allTimeSlices: List<CategorySlice>,
+    allTimeTotalMinutes: Int,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val reducedMotion = LocalReducedMotion.current
+    var showAllTime by remember { mutableStateOf(false) }
+
+    val activeSlices = if (showAllTime) allTimeSlices else periodSlices
+    val activeTotalMinutes = if (showAllTime) allTimeTotalMinutes else periodTotalMinutes
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("chart_category_investment_bars_card"),
+        shape = CampusShapeTokens.largeIncreased,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "分类投入分布",
+                        style = EmphasizedTypography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (showAllTime) {
+                            "全部历史 · 累计 $activeTotalMinutes 分钟"
+                        } else {
+                            "$periodLabel · 合计 $activeTotalMinutes 分钟"
+                        },
+                        style = ChronoTypography.eyebrowCode,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Restrained borderless M3E scope toggle (本周期 / 累计)
+                Surface(
+                    shape = CampusShapeTokens.pill,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                ) {
+                    Row(
+                        modifier = Modifier.padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val scopeOptions = listOf(false to "本周期", true to "累计")
+                        scopeOptions.forEach { (isCumulative, label) ->
+                            val selected = showAllTime == isCumulative
+                            Surface(
+                                shape = CampusShapeTokens.pill,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(CampusShapeTokens.pill)
+                                    .clickable(role = Role.Tab) {
+                                        if (!selected) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            showAllTime = isCumulative
+                                        }
+                                    }
+                                    .testTag(
+                                        if (isCumulative) "category_bars_scope_all" else "category_bars_scope_period"
+                                    )
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = EmphasizedTypography.labelMedium,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeTotalMinutes <= 0 || activeSlices.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (showAllTime) {
+                            "暂无历史专注投入记录，完成一轮番茄后将自动归类统计。"
+                        } else {
+                            "当前周期暂无分类专注记录，可切换「累计」查看历史投入。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    activeSlices.forEach { slice ->
+                        val percent = (slice.ratio * 100f).roundToInt().coerceIn(1, 100)
+                        val animatedRatio by animateFloatAsState(
+                            targetValue = slice.ratio.coerceIn(0.03f, 1f),
+                            animationSpec = if (reducedMotion) {
+                                tween(durationMillis = 0)
+                            } else {
+                                tween(durationMillis = CampusMotion.Chart, easing = CampusMotion.EaseOutCubic)
+                            },
+                            label = "cat_bar_ratio_${slice.label}"
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("category_investment_row_${slice.label}"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(slice.color)
+                                    )
+                                    Text(
+                                        text = slice.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "${slice.minutes} 分钟 · $percent%",
+                                    style = ChronoTypography.telemetryPill,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(animatedRatio)
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(slice.color)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Chart 2: Donut breakdown of completed focus minutes across task categories.
  */
 @Composable
@@ -610,10 +824,9 @@ fun CategoryDonutChartCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("chart_category_donut_card"),
-        shape = MaterialTheme.shapes.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -632,22 +845,15 @@ fun CategoryDonutChartCard(
                         tint = primaryColor,
                         modifier = Modifier.size(18.dp)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "CATEGORY SHARE",
-                            style = ChronoTypography.eyebrowCode,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "任务分类专注占比",
-                            style = EmphasizedTypography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "任务分类专注占比",
+                        style = EmphasizedTypography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 Text(
                     text = periodLabel,
-                    style = ChronoTypography.eyebrowCode,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -871,10 +1077,9 @@ fun HourlyEfficiencyChartCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("chart_hourly_efficiency_card"),
-        shape = MaterialTheme.shapes.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -893,18 +1098,11 @@ fun HourlyEfficiencyChartCard(
                         tint = accentColor,
                         modifier = Modifier.size(18.dp)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "PEAK RHYTHM",
-                            style = ChronoTypography.eyebrowCode,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "高效时段分布",
-                            style = EmphasizedTypography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = "高效时段分布",
+                        style = EmphasizedTypography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
                 if (peakSlot != null) {
                     Surface(

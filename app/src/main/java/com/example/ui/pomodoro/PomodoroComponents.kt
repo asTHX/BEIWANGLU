@@ -12,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AllInclusive
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,6 +76,8 @@ import com.example.system.PomodoroPhase
 import com.example.system.PomodoroTimerMode
 import com.example.ui.components.AtelierOutlinedButton
 import com.example.ui.components.LiveBreathingDot
+import com.example.ui.components.horizontalFadingEdge
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -435,18 +438,19 @@ internal fun PomodoroDialRing(
                 )
 
                 val angleRad = Math.toRadians((-90f + sweepAngle).toDouble())
+                val headOrbitRadius = (mainRadius - 4.dp.toPx()).coerceAtLeast(0f)
                 val headCenter = Offset(
-                    x = centerPt.x + (mainRadius * cos(angleRad)).toFloat(),
-                    y = centerPt.y + (mainRadius * sin(angleRad)).toFloat()
+                    x = centerPt.x + (headOrbitRadius * cos(angleRad)).toFloat(),
+                    y = centerPt.y + (headOrbitRadius * sin(angleRad)).toFloat()
                 )
                 drawCircle(
-                    color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.42f else 0.28f),
-                    radius = 9.dp.toPx(),
+                    color = ringPrimaryColor.copy(alpha = if (state.isRunning) 0.38f else 0.24f),
+                    radius = 7.dp.toPx(),
                     center = headCenter
                 )
                 drawCircle(
                     color = Color.White,
-                    radius = 3.8.dp.toPx(),
+                    radius = 2.8.dp.toPx(),
                     center = headCenter
                 )
             }
@@ -540,19 +544,21 @@ internal fun PomodoroDialRing(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.padding(top = 12.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Tune,
+                        imageVector = Icons.Outlined.Tune,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                        modifier = Modifier.size(12.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f),
+                        modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = "轻触调时长",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -621,7 +627,14 @@ internal fun CustomDurationBottomSheet(
         mutableFloatStateOf(initialMinutes.coerceIn(5, 120).toFloat())
     }
     val selectedMinutes = sliderValue.roundToInt().coerceIn(5, 120)
-    val quickOptions = remember { listOf(15, 25, 35, 45, 60, 90, 120) }
+    val quickOptions = remember {
+        listOf(
+            25 to "25m",
+            45 to "45m",
+            60 to "60m",
+            90 to "90m+"
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -651,16 +664,10 @@ internal fun CustomDurationBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(
-                text = "FOCUS DURATION",
-                style = ChronoTypography.eyebrowCode,
-                color = accentColor
-            )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "自定义专注时长",
                 style = EmphasizedTypography.headlineSmall,
@@ -676,9 +683,8 @@ internal fun CustomDurationBottomSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             Surface(
-                color = CampusDepth.editorialCardContainer(),
-                shape = MaterialTheme.shapes.large,
-                border = CampusDepth.hairlineBorder(highlightColor = accentColor.copy(alpha = 0.32f))
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = CampusShapeTokens.largeIncreased
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 26.dp, vertical = 14.dp),
@@ -767,36 +773,44 @@ internal fun CustomDurationBottomSheet(
             Spacer(modifier = Modifier.height(14.dp))
 
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                quickOptions.forEach { mins ->
-                    val isSelected = selectedMinutes == mins
+                quickOptions.forEach { (mins, label) ->
+                    val isSelected = if (mins == 90) selectedMinutes >= 90 else selectedMinutes == mins
                     Surface(
                         shape = CampusShapeTokens.pill,
                         color = if (isSelected) accentColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = CampusDepth.hairlineBorder(
-                            highlightColor = if (isSelected) accentColor.copy(alpha = 0.55f) else null
-                        ),
+                        border = if (isSelected) {
+                            BorderStroke(1.25.dp, accentColor.copy(alpha = 0.55f))
+                        } else {
+                            null
+                        },
                         modifier = Modifier
+                            .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(CampusShapeTokens.pill)
                             .clickable(role = Role.Button) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                sliderValue = mins.toFloat()
+                                sliderValue = if (mins == 90 && selectedMinutes == 90) {
+                                    120f
+                                } else {
+                                    mins.toFloat()
+                                }
                             }
                             .testTag("custom_duration_preset_$mins")
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = "${mins}m",
+                                text = label,
                                 style = ChronoTypography.telemetryPill,
-                                color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isSelected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

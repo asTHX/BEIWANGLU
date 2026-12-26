@@ -76,6 +76,7 @@ class AndroidAiMemoExecutionGateway(
             showInCountdown = memo.showInCountdown,
             priority = memo.priority,
             focusedMinutes = memo.focusedMinutes,
+            estimatedPomodoros = memo.estimatedPomodoros,
             projectId = memo.projectId,
             projectTitle = memo.projectTitle
         )

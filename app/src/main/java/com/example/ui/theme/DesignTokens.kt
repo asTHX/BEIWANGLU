@@ -50,20 +50,42 @@ object CampusSpacing {
 }
 
 /**
+ * Unified Material 3 Expressive (M3E) Layout & Concentric Corner Tokens.
+ * - Outer card radius 24.dp + 8.dp inset -> Inner radius 16.dp
+ * - Compact card radius 20.dp + 8.dp inset -> Inner radius 12.dp
+ */
+object AtelierDimens {
+    val ScreenHorizontalPadding: Dp = 16.dp
+    val SheetHorizontalPadding: Dp = 16.dp
+    val CardPadding: Dp = 16.dp
+    val CardRadiusOuter: Dp = 24.dp
+    val CardInsetPadding: Dp = 8.dp
+    val CardRadiusInner: Dp = 16.dp
+    val CompactCardRadiusOuter: Dp = 20.dp
+    val CompactCardRadiusInner: Dp = 12.dp
+    val TopBarMinHeight: Dp = 64.dp
+    val TopBarActionSpacing: Dp = 4.dp
+    val FadingEdgeWidth: Dp = 16.dp
+}
+
+/**
  * Corner radius scale aligned with Chrono-Paper Atelier [CampusShapes].
  */
 object CampusRadius {
     val tag: Dp = 6.dp
     val pill: Dp = 10.dp
-    val card: Dp = 16.dp
-    val feature: Dp = 22.dp
+    val cardInner: Dp = AtelierDimens.CardRadiusInner
+    val card: Dp = AtelierDimens.CardRadiusOuter
+    val feature: Dp = AtelierDimens.CardRadiusOuter
     val sheet: Dp = 28.dp
 }
 
 /**
- * Chrono-Paper Atelier Elevation, Surface Hairline Rim & Depth helpers:
- * - Light mode: crisp 1.dp hairline rims paired with subtle 0–1.dp card elevation and 4–8.dp floating dock elevation.
- * - Dark mode: strictly 0.dp card drop shadows; expresses depth via the 5-step surfaceContainer ladder + subtle luminous hairline rims.
+ * Material 3 Expressive (M3E) Tonal Surface Ladder & Selective Rim Helpers:
+ * - Page canvas: `surface` / `surfaceContainerLowest`
+ * - Level-1 card container: `surfaceContainerLow` (24.dp radius, 0.dp shadow, zero passive gray border)
+ * - Level-2 inset sub-block: `surfaceContainer` or `surfaceContainerHigh` (16.dp concentric radius)
+ * - Borders are strictly reserved for selected states, focused inputs, and high-priority / error alerts.
  */
 object CampusDepth {
     val Level0: Dp = 0.dp
@@ -76,64 +98,73 @@ object CampusDepth {
     @Composable
     fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
+    /**
+     * M3E cards rely on Tonal Surface contrast rather than drop shadows.
+     */
     @Composable
-    fun cardShadowElevation(isRaised: Boolean = true): Dp = when {
-        !isRaised -> Level0
-        isDarkTheme() -> Level0
-        else -> Level1
-    }
+    fun cardShadowElevation(isRaised: Boolean = true): Dp = Level0
 
     @Composable
-    fun dockShadowElevation(): Dp = if (isDarkTheme()) Level0 else Level3
+    fun dockShadowElevation(): Dp = if (isDarkTheme()) Level0 else Level2
 
     @Composable
-    fun floatingShadowElevation(): Dp = if (isDarkTheme()) Level0 else Level3
+    fun floatingShadowElevation(): Dp = if (isDarkTheme()) Level0 else Level2
 
     /**
-     * Precision 1.dp hairline rim border adapting cleanly to Light, Dark, and Material You schemes.
+     * Selective border token: returns `null` for resting/unselected cards so M3E tonal surfaces
+     * breathe without 1dp gray boxes, while keeping crisp outlines for highlighted, selected,
+     * focused, or error/warning containers.
      */
     @Composable
     fun hairlineBorder(
         highlightColor: Color? = null,
         emphasis: Boolean = false
-    ): BorderStroke {
+    ): BorderStroke? {
         val dark = isDarkTheme()
-        val width = if (highlightColor != null || emphasis) 1.25.dp else 1.dp
-        val color = when {
-            highlightColor != null -> highlightColor
-            emphasis -> MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.55f else 0.42f)
-            dark -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f)
+        return when {
+            highlightColor != null -> BorderStroke(width = 1.25.dp, color = highlightColor)
+            emphasis -> BorderStroke(
+                width = 1.25.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.55f else 0.45f)
+            )
+            else -> null
         }
-        return BorderStroke(width = width, color = color)
     }
 
     @Composable
-    fun darkCardRimBorder(highlightColor: Color? = null): BorderStroke? = when {
-        highlightColor != null -> BorderStroke(1.5.dp, highlightColor)
-        else -> hairlineBorder()
-    }
-
-    @Composable
-    fun outlinedCardBorder(selected: Boolean = false): BorderStroke = BorderStroke(
-        width = if (selected) 1.5.dp else 1.dp,
-        color = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkTheme()) 0.78f else 0.65f)
-        }
+    fun outlinedButtonBorder(): BorderStroke = BorderStroke(
+        width = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkTheme()) 0.72f else 0.65f)
     )
 
+    @Composable
+    fun darkCardRimBorder(highlightColor: Color? = null): BorderStroke? =
+        highlightColor?.let { BorderStroke(1.5.dp, it) }
+
+    @Composable
+    fun outlinedCardBorder(selected: Boolean = false): BorderStroke? = if (selected) {
+        BorderStroke(width = 1.5.dp, color = MaterialTheme.colorScheme.primary)
+    } else {
+        null
+    }
+
     /**
-     * Primary elevated editorial card face: pure crisp paper (`surfaceContainerLowest`) in Light mode,
-     * tonal elevated ink (`surfaceContainerLow`) in Dark mode.
+     * M3E Level-1 card container (`surfaceContainerLow`), clearly lifted from canvas `surface` / `surfaceContainerLowest`.
      */
     @Composable
-    fun editorialCardContainer(): Color = if (isDarkTheme()) {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    }
+    fun editorialCardContainer(): Color = MaterialTheme.colorScheme.surfaceContainerLow
+
+    /**
+     * M3E Level-2 inset sub-container (`surfaceContainer`) inside a Level-1 card.
+     */
+    @Composable
+    fun nestedCardContainer(): Color = MaterialTheme.colorScheme.surfaceContainer
+
+    /**
+     * M3E Level-2 emphasized inset container (`surfaceContainerHigh`).
+     */
+    @Composable
+    fun nestedCardContainerHigh(): Color = MaterialTheme.colorScheme.surfaceContainerHigh
 }
 
 /**

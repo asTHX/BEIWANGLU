@@ -52,9 +52,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,6 +80,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.system.SyncDialogImmersiveSystemBars
 import com.example.system.atelierImeNavigationPadding
 import kotlinx.coroutines.delay
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -108,33 +113,24 @@ enum class AtelierCardStyle {
 fun AtelierCard(
     modifier: Modifier = Modifier,
     style: AtelierCardStyle = AtelierCardStyle.ELEVATED,
-    shape: Shape = MaterialTheme.shapes.medium,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    shape: Shape = CampusShapeTokens.largeIncreased,
+    contentPadding: PaddingValues = PaddingValues(AtelierDimens.CardPadding),
     accentBorderColor: Color? = null,
     selected: Boolean = false,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val isDark = CampusDepth.isDarkTheme()
     val containerColor = when (style) {
-        AtelierCardStyle.ELEVATED -> CampusDepth.editorialCardContainer()
+        AtelierCardStyle.ELEVATED -> MaterialTheme.colorScheme.surfaceContainerLow
         AtelierCardStyle.TONAL -> MaterialTheme.colorScheme.surfaceContainer
-        AtelierCardStyle.OUTLINED -> MaterialTheme.colorScheme.surface
+        AtelierCardStyle.OUTLINED -> MaterialTheme.colorScheme.surfaceContainerLow
         AtelierCardStyle.HERO -> MaterialTheme.colorScheme.surfaceContainerLow
     }
 
-    val borderStroke: BorderStroke = when {
+    val borderStroke: BorderStroke? = when {
         accentBorderColor != null -> BorderStroke(1.25.dp, accentBorderColor)
         selected -> CampusDepth.outlinedCardBorder(selected = true)
-        style == AtelierCardStyle.HERO -> CampusDepth.hairlineBorder(emphasis = true)
-        style == AtelierCardStyle.OUTLINED -> CampusDepth.outlinedCardBorder(selected = false)
-        else -> CampusDepth.hairlineBorder()
-    }
-
-    val shadowElevation = when (style) {
-        AtelierCardStyle.ELEVATED -> CampusDepth.cardShadowElevation(isRaised = true)
-        AtelierCardStyle.HERO -> if (isDark) 0.dp else CampusDepth.Level2
-        AtelierCardStyle.TONAL, AtelierCardStyle.OUTLINED -> 0.dp
+        else -> null
     }
 
     val interactiveModifier = if (onClick != null) {
@@ -156,7 +152,7 @@ fun AtelierCard(
         color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = borderStroke,
-        shadowElevation = shadowElevation,
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(
@@ -287,7 +283,7 @@ fun AtelierOutlinedButton(
         },
         enabled = enabled,
         shape = CampusShapeTokens.pill,
-        border = CampusDepth.hairlineBorder(emphasis = false),
+        border = CampusDepth.outlinedButtonBorder(),
         contentPadding = contentPadding,
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = MaterialTheme.colorScheme.onSurface
@@ -536,8 +532,7 @@ fun ChronoBadge(
         modifier = surfaceMod,
         shape = CampusShapeTokens.pill,
         color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(1.dp, contentColor.copy(alpha = 0.16f))
+        contentColor = contentColor
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -589,7 +584,7 @@ fun AtelierSectionHeader(
             if (!eyebrow.isNullOrBlank()) {
                 Text(
                     text = eyebrow,
-                    style = ChronoTypography.eyebrowCode,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -629,7 +624,7 @@ fun AtelierBottomSheet(
     subtitle: String? = null,
     contentHeightFraction: Float? = null,
     bottomPadding: Dp = 20.dp,
-    horizontalPadding: Dp = 20.dp,
+    horizontalPadding: Dp = AtelierDimens.SheetHorizontalPadding,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(
@@ -720,7 +715,7 @@ fun AtelierDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding, vertical = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
@@ -730,7 +725,6 @@ fun AtelierDialog(
                 shape = CampusShapeTokens.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = CampusDepth.hairlineBorder(),
                 shadowElevation = CampusDepth.floatingShadowElevation(),
                 tonalElevation = 0.dp
             ) {
@@ -742,7 +736,7 @@ fun AtelierDialog(
                     if (!eyebrow.isNullOrBlank()) {
                         Text(
                             text = eyebrow,
-                            style = ChronoTypography.eyebrowCode,
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -833,3 +827,29 @@ fun Modifier.atelierHorizonGlow(
         }
     }
 }
+
+/**
+ * Reusable M3E trailing horizontal fading edge mask (`BlendMode.DstIn` on an offscreen layer).
+ * Prevents horizontally scrollable chip rows from hard-clipping CJK characters or pills at the right edge.
+ */
+fun Modifier.horizontalFadingEdge(
+    edgeWidth: Dp = AtelierDimens.FadingEdgeWidth
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadePx = edgeWidth.toPx().coerceAtMost(size.width * 0.25f)
+        if (fadePx > 1f) {
+            val startX = (size.width - fadePx).coerceAtLeast(0f)
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = startX,
+                    endX = size.width
+                ),
+                topLeft = Offset(startX, 0f),
+                size = Size(fadePx, size.height),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }

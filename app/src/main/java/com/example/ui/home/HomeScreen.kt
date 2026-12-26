@@ -38,6 +38,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreTime
@@ -103,6 +105,7 @@ import com.example.ui.components.FullscreenImageViewerDialog
 import com.example.ui.components.MemoImageAttachmentCard
 import com.example.ui.components.MinimalistCheckCircle
 import com.example.ui.components.campusPressable
+import com.example.ui.components.horizontalFadingEdge
 import com.example.ui.components.parseCategoryColor
 import com.example.ui.components.parseCategoryInkColor
 import com.example.ui.settings.MemoSortOrder
@@ -173,7 +176,12 @@ fun HomeScreen(
     var pendingCompleteMemo by remember { mutableStateOf<MemoItem?>(null) }
 
     val handleToggleComplete: (MemoItem) -> Unit = { targetMemo ->
-        if (!targetMemo.isCompleted && confirmBeforeComplete) {
+        val uncheckedItems = if (!targetMemo.isCompleted) {
+            com.example.data.model.ChecklistSafeguardParser.extractUncheckedItems(targetMemo.plainContent)
+        } else {
+            emptyList()
+        }
+        if (!targetMemo.isCompleted && (uncheckedItems.isNotEmpty() || confirmBeforeComplete)) {
             pendingCompleteMemo = targetMemo
         } else {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -262,14 +270,24 @@ fun HomeScreen(
         extractMilestoneGroups(allMemos)
     }
 
-    val foldedProjectGroups = remember(sortedFilteredMemos, groupByProject) {
-        if (groupByProject) extractMilestoneGroups(sortedFilteredMemos) else emptyList()
+    val filteredMilestoneGroups = remember(sortedFilteredMemos) {
+        extractMilestoneGroups(sortedFilteredMemos)
     }
-    val foldedStageIds = remember(foldedProjectGroups) {
-        foldedProjectGroups.flatMap { group -> group.stages.map { it.id } }.toHashSet()
+    val foldedProjectGroups = remember(filteredMilestoneGroups, groupByProject) {
+        if (groupByProject) filteredMilestoneGroups else emptyList()
     }
-    val standaloneFilteredMemos = remember(sortedFilteredMemos, foldedStageIds, groupByProject) {
-        if (groupByProject && foldedStageIds.isNotEmpty()) {
+    val shouldCollapseStagesIntoCard = remember(filteredMilestoneGroups, isBatchMode, searchQuery) {
+        filteredMilestoneGroups.isNotEmpty() && !isBatchMode && searchQuery.isBlank()
+    }
+    val foldedStageIds = remember(filteredMilestoneGroups, shouldCollapseStagesIntoCard, groupByProject) {
+        if (shouldCollapseStagesIntoCard || groupByProject) {
+            filteredMilestoneGroups.flatMap { group -> group.stages.map { it.id } }.toHashSet()
+        } else {
+            emptySet()
+        }
+    }
+    val standaloneFilteredMemos = remember(sortedFilteredMemos, foldedStageIds) {
+        if (foldedStageIds.isNotEmpty()) {
             sortedFilteredMemos.filterNot { it.id in foldedStageIds }
         } else {
             sortedFilteredMemos
@@ -459,6 +477,16 @@ fun HomeScreen(
                         )
                     }
                 }
+            } else if (shouldCollapseStagesIntoCard && filteredMilestoneGroups.isNotEmpty()) {
+                // Unified collapsible Milestone Project / Stage Breakdown card (aggregates templates + stage breakdown + AI plans)
+                item(key = "milestone_groups_section") {
+                    MilestoneGroupProgressSection(
+                        groups = filteredMilestoneGroups,
+                        collapseByDefault = collapseMilestonesByDefault,
+                        onToggleStageComplete = handleToggleComplete,
+                        onStageClick = onEditMemo
+                    )
+                }
             }
 
             items(
@@ -523,18 +551,6 @@ fun HomeScreen(
                         onStartFocus = { onStartPomodoroForMemo(memo) }
                     )
                 }
-            }
-        }
-
-        // 5. Milestone Project / Stage Breakdown Progress Card (placed below main stream so tasks stay above the fold)
-        if (milestoneGroups.isNotEmpty() && !groupByProject) {
-            item(key = "milestone_groups_section") {
-                MilestoneGroupProgressSection(
-                    groups = milestoneGroups,
-                    collapseByDefault = collapseMilestonesByDefault,
-                    onToggleStageComplete = handleToggleComplete,
-                    onStageClick = onEditMemo
-                )
             }
         }
 
@@ -682,14 +698,65 @@ fun HomeScreen(
     }
 
     pendingCompleteMemo?.let { memoToComplete ->
-        val isRecurringTask = MemoTimeEngine.isRecurring(memoToComplete)
-        AtelierDialog(
-            onDismissRequest = { pendingCompleteMemo = null },
-            eyebrow = if (isRecurringTask) "周期任务" else null,
-            title = "确认标记为已完成？",
-            actions = {
+        MemoCompletionSafeguardDialog(
+            memo = memoToComplete,
+            onDismiss = { pendingCompleteMemo = null },
+            onReturnToCheck = {
+                pendingCompleteMemo = null
+                onEditMemo(memoToComplete)
+            },
+            onConfirmComplete = {
+                pendingCompleteMemo = null
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onToggleComplete(memoToComplete)
+            }
+        )
+    }
+}
+
+@Composable
+fun MemoCompletionSafeguardDialog(
+    memo: MemoItem,
+    onDismiss: () -> Unit,
+    onReturnToCheck: () -> Unit,
+    onConfirmComplete: () -> Unit
+) {
+    val isRecurringTask = MemoTimeEngine.isRecurring(memo)
+    val uncheckedItems = remember(memo.id, memo.plainContent) {
+        com.example.data.model.ChecklistSafeguardParser.extractUncheckedItems(memo.plainContent)
+    }
+    val hasUncheckedChecklist = uncheckedItems.isNotEmpty()
+
+    AtelierDialog(
+        onDismissRequest = onDismiss,
+        eyebrow = if (isRecurringTask && !hasUncheckedChecklist) "周期任务" else null,
+        title = if (hasUncheckedChecklist) {
+            "还有 ${uncheckedItems.size} 项清单未勾选"
+        } else {
+            "确认标记为已完成？"
+        },
+        actions = {
+            if (hasUncheckedChecklist) {
                 TextButton(
-                    onClick = { pendingCompleteMemo = null },
+                    onClick = onReturnToCheck,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("safeguard_return_check_btn")
+                ) {
+                    Text("返回检查", style = EmphasizedTypography.labelLarge)
+                }
+                Button(
+                    onClick = onConfirmComplete,
+                    shape = CampusShapeTokens.pill,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_complete_memo_btn")
+                ) {
+                    Text("仍要完成", style = EmphasizedTypography.labelLarge)
+                }
+            } else {
+                TextButton(
+                    onClick = onDismiss,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("cancel_complete_memo_btn")
@@ -697,11 +764,7 @@ fun HomeScreen(
                     Text("取消", style = EmphasizedTypography.labelLarge)
                 }
                 Button(
-                    onClick = {
-                        pendingCompleteMemo = null
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onToggleComplete(memoToComplete)
-                    },
+                    onClick = onConfirmComplete,
                     shape = CampusShapeTokens.pill,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -710,21 +773,56 @@ fun HomeScreen(
                     Text("确认完成", style = EmphasizedTypography.labelLarge)
                 }
             }
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (hasUncheckedChecklist) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        uncheckedItems.take(3).forEach { itemText ->
+                            Text(
+                                text = "· $itemText",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (uncheckedItems.size > 3) {
+                            Text(
+                                text = "等共 ${uncheckedItems.size} 项未勾选",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 Text(
-                    text = memoToComplete.title,
+                    text = "确认直接标记为完成吗？",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = memo.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (isRecurringTask) {
-                    Text(
-                        text = "该事项为周期任务，确认后将计入今日完成进度，并自动顺延至下周期。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            }
+            if (isRecurringTask) {
+                Text(
+                    text = "该事项为周期任务，确认后将计入今日完成进度，并自动顺延至下周期。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -754,7 +852,7 @@ fun SwipeableMemoItemCard(
     var isDismissedBySwipe by remember(memo.id) { mutableStateOf(false) }
 
     val canSwipeFocus = onStartFocus != null && !memo.isCompleted
-    val revealWidthDp = if (canSwipeFocus) 144.dp else 76.dp
+    val revealWidthDp = if (canSwipeFocus) 152.dp else 78.dp
     val revealWidthPx = with(density) { revealWidthDp.toPx() }
     val completeThresholdPx = with(density) { 76.dp.toPx() }
     val maxRightDragPx = with(density) { 112.dp.toPx() }
@@ -847,13 +945,13 @@ fun SwipeableMemoItemCard(
                 }
             }
 
-            // Left-swipe background: Focus & Delete quick capsules
+            // Left-swipe background: Focus & Delete quick capsules (capped at 96dp, vertically centered)
             if (currentOffset < -2f) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 12.dp),
-                    horizontalArrangement = Arrangement.End,
+                        .padding(start = 12.dp, end = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (canSwipeFocus) {
@@ -861,9 +959,9 @@ fun SwipeableMemoItemCard(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .width(68.dp)
+                                .heightIn(max = 96.dp)
                                 .fillMaxHeight()
-                                .padding(vertical = 2.dp, horizontal = 3.dp)
-                                .clip(MaterialTheme.shapes.medium)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -897,9 +995,9 @@ fun SwipeableMemoItemCard(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .width(68.dp)
+                            .heightIn(max = 96.dp)
                             .fillMaxHeight()
-                            .padding(vertical = 2.dp, horizontal = 3.dp)
-                            .clip(MaterialTheme.shapes.medium)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
                             .background(MaterialTheme.colorScheme.errorContainer)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1161,8 +1259,7 @@ fun MemoCardContent(
     val cardBorder = when {
         isSelectedInBatch -> BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
         isOverdue -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.34f))
-        isUrgent24h -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f))
-        else -> CampusDepth.hairlineBorder()
+        else -> null
     }
 
     Surface(
@@ -1173,18 +1270,18 @@ fun MemoCardContent(
                 scaleX = s
                 scaleY = s
             }
-            .clip(MaterialTheme.shapes.large)
+            .clip(CampusShapeTokens.largeIncreased)
             .campusPressable(
                 pressedScale = 0.988f,
                 haptic = CampusHaptic.NONE,
                 onClick = onClick
             )
             .testTag("memo_card_${memo.id}"),
-        shape = MaterialTheme.shapes.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = cardContainerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = cardBorder,
-        shadowElevation = CampusDepth.cardShadowElevation(!memo.isCompleted),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(
@@ -1354,28 +1451,28 @@ fun MemoCardContent(
                                 }
 
                                 if (memo.focusedMinutes > 0) {
+                                    val focusSummaryText = if (memo.estimatedPomodoros > 0) {
+                                        val approxRounds = ((memo.focusedMinutes + 12) / 25).coerceAtLeast(1)
+                                        "已专注 ${memo.focusedMinutes} 分钟 · 约 $approxRounds/${memo.estimatedPomodoros} 轮"
+                                    } else {
+                                        "已专注 ${memo.focusedMinutes} 分钟"
+                                    }
                                     AtelierTag(
-                                        text = "${memo.focusedMinutes}m",
+                                        text = focusSummaryText,
                                         isTabular = true,
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = MaterialTheme.colorScheme.solidMutedTextOnSurface(0.82f),
+                                        contentColor = MaterialTheme.colorScheme.solidMutedTextOnSurface(0.84f),
                                         modifier = Modifier.testTag("memo_focused_minutes_${memo.id}")
                                     )
                                 }
                             }
 
-                            // Optional Body Preview (clean CJK readability)
+                            // Optional Body Preview (clean CJK readability, vector checklist icons instead of raw ☐/☑)
                             if (!compactMode && memo.plainContent.isNotBlank()) {
-                                Text(
-                                    text = RichTextSerializer.toAnnotatedString(
-                                        text = memo.plainContent,
-                                        spans = spans,
-                                        isStrikethroughOverall = memo.isCompleted
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = if (memo.isCompleted) 1 else 2,
-                                    overflow = TextOverflow.Ellipsis
+                                MemoBodyPreview(
+                                    plainContent = memo.plainContent,
+                                    spans = spans,
+                                    isCompleted = memo.isCompleted
                                 )
                             }
                         }
@@ -1387,7 +1484,10 @@ fun MemoCardContent(
             if (!compactMode && images.isNotEmpty()) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(start = 48.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
+                    contentPadding = PaddingValues(end = 16.dp),
+                    modifier = Modifier
+                        .padding(start = 48.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
+                        .horizontalFadingEdge()
                 ) {
                     itemsIndexed(images) { index, uriStr ->
                         MemoImageAttachmentCard(
@@ -1548,3 +1648,89 @@ fun MemoCardContent(
         )
     }
 }
+
+@Composable
+private fun MemoBodyPreview(
+    plainContent: String,
+    spans: List<com.example.data.model.RichStyleSpan>,
+    isCompleted: Boolean
+) {
+    val hasChecklistSymbol = remember(plainContent) {
+        plainContent.contains('☐') || plainContent.contains('☑')
+    }
+    if (!hasChecklistSymbol) {
+        Text(
+            text = RichTextSerializer.toAnnotatedString(
+                text = plainContent,
+                spans = spans,
+                isStrikethroughOverall = isCompleted
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (isCompleted) 1 else 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
+    }
+
+    val maxPreviewLines = if (isCompleted) 1 else 2
+    val parsedLines = remember(plainContent, maxPreviewLines) {
+        plainContent
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(maxPreviewLines)
+            .map { rawLine ->
+                when {
+                    rawLine.startsWith("☑") -> Triple(true, true, rawLine.removePrefix("☑").replace("☐", "").replace("☑", "").trimStart())
+                    rawLine.startsWith("☐") -> Triple(true, false, rawLine.removePrefix("☐").replace("☐", "").replace("☑", "").trimStart())
+                    else -> Triple(false, false, rawLine.replace("☐", "").replace("☑", "").trim())
+                }
+            }
+            .toList()
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        parsedLines.forEach { (isChecklistItem, isItemChecked, cleanedText) ->
+            if (isChecklistItem) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isItemChecked) {
+                            Icons.Filled.CheckBox
+                        } else {
+                            Icons.Filled.CheckBoxOutlineBlank
+                        },
+                        contentDescription = null,
+                        tint = if (isItemChecked || isCompleted) {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                        },
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = cleanedText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textDecoration = if (isCompleted || isItemChecked) TextDecoration.LineThrough else null,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Text(
+                    text = cleanedText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textDecoration = if (isCompleted) TextDecoration.LineThrough else null,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

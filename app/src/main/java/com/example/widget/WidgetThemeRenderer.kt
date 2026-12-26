@@ -24,6 +24,7 @@ internal data class WidgetThemePalette(
     val secondaryTextArgb: Int,
     val accentArgb: Int,
     val addBtnBgArgb: Int,
+    val addBtnBorderArgb: Int,
     val addBtnIconArgb: Int,
     val checkSpotlightTintArgb: Int,
     val checkRowTintArgb: Int,
@@ -104,7 +105,8 @@ internal object WidgetThemeRenderer {
             outlineVariant,
             if (isDark) 0x36 else 0x4D
         )
-        val addBtnBg = ColorUtils.setAlphaComponent(accent, if (isDark) 0x2E else 0x22)
+        val addBtnBg = ColorUtils.setAlphaComponent(accent, if (isDark) 0x30 else 0x1F)
+        val addBtnBorder = ColorUtils.setAlphaComponent(accent, if (isDark) 0x52 else 0x3D)
         val checkSpotlightTint = ColorUtils.setAlphaComponent(accent, if (isDark) 0xEB else 0xE6)
         val checkRowTint = ColorUtils.setAlphaComponent(secondaryText, if (isDark) 0xD0 else 0xC2)
 
@@ -118,6 +120,7 @@ internal object WidgetThemeRenderer {
             secondaryTextArgb = secondaryText,
             accentArgb = accent,
             addBtnBgArgb = addBtnBg,
+            addBtnBorderArgb = addBtnBorder,
             addBtnIconArgb = accent,
             checkSpotlightTintArgb = checkSpotlightTint,
             checkRowTintArgb = checkRowTint,
@@ -175,6 +178,65 @@ internal object WidgetThemeRenderer {
             canvas.drawRoundRect(rect, radiusPx, radiusPx, strokePaint)
         }
 
+        return bitmap
+    }
+
+    /**
+     * Renders a soft translucent circular badge bitmap (avoiding OEM RemoteViews vector tint bugs
+     * that can turn tinted white circles into harsh opaque white dots).
+     */
+    fun renderCircleButtonBitmap(
+        sizeDp: Int = 28,
+        fillArgb: Int,
+        strokeArgb: Int,
+        strokeWidthDp: Float = 1f
+    ): Bitmap {
+        val scale = 3f
+        val sizePx = (sizeDp.coerceIn(20, 48) * scale).toInt()
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val strokePx = (strokeWidthDp * scale).coerceAtLeast(1.5f)
+        val radius = sizePx / 2f - strokePx / 2f
+        val center = sizePx / 2f
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillArgb
+        }
+        canvas.drawCircle(center, center, radius, fillPaint)
+
+        if ((strokeArgb ushr 24) > 0) {
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = strokePx
+                color = strokeArgb
+            }
+            canvas.drawCircle(center, center, radius, strokePaint)
+        }
+        return bitmap
+    }
+
+    /**
+     * Renders a crisp theme-colored outline '+' glyph bitmap for the widget quick-add button.
+     */
+    fun renderPlusIconBitmap(
+        sizeDp: Int = 15,
+        strokeArgb: Int
+    ): Bitmap {
+        val scale = 3f
+        val sizePx = (sizeDp.coerceIn(12, 32) * scale).toInt()
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = (1.8f * scale).coerceAtLeast(3f)
+            strokeCap = Paint.Cap.ROUND
+            color = strokeArgb
+        }
+        val pad = sizePx * 0.22f
+        val mid = sizePx / 2f
+        canvas.drawLine(pad, mid, sizePx - pad, mid, paint)
+        canvas.drawLine(mid, pad, mid, sizePx - pad, paint)
         return bitmap
     }
 }

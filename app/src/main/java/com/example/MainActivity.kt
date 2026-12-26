@@ -165,6 +165,7 @@ import com.example.system.enforceImmersiveSystemBars
 import com.example.ui.assistant.AiAssistantBottomSheet
 import com.example.ui.assistant.AiAssistantViewModel
 import com.example.ui.assistant.KeepAliveAndAiScreen
+import com.example.ui.assistant.QuickShareDdlExtractSheet
 import com.example.ui.calendar.CalendarScreen
 import com.example.ui.editor.RichTextMemoEditorSheet
 import com.example.ui.home.HomeScreen
@@ -211,13 +212,20 @@ enum class MainNavTab(val label: String) {
     HOME("备忘清单"),
     CALENDAR("日历视图"),
     POMODORO("番茄专注"),
-    ASSISTANT("工具栏")
+    ASSISTANT("效率工坊")
 }
+
+data class ExternalCapturePayload(
+    val rawText: String,
+    val sourceLabel: String,
+    val returnToCaller: Boolean = true
+)
 
 class MainActivity : ComponentActivity() {
     private val openPomodoroTabTrigger = mutableIntStateOf(0)
     private val openWidgetQuickAddTrigger = mutableIntStateOf(0)
     private val pendingFocusMemoId = mutableStateOf<String?>(null)
+    private val pendingExternalCapture = mutableStateOf<ExternalCapturePayload?>(null)
     @Volatile
     private var immersiveFullscreenEnabled: Boolean = false
     @Volatile
@@ -226,9 +234,48 @@ class MainActivity : ComponentActivity() {
     private fun effectiveImmersiveEnabled(): Boolean =
         immersiveFullscreenEnabled || immersiveClockActive
 
+    /**
+     * Extracts explicit text passed via Android ACTION_SEND or ACTION_PROCESS_TEXT
+     * and immediately strips the intent payload so configuration changes / resume
+     * never re-trigger the quick capture sheet. Strictly never reads the clipboard.
+     */
+    private fun handleIncomingCaptureIntent(incoming: Intent?) {
+        if (incoming == null) return
+        when (incoming.action) {
+            Intent.ACTION_SEND -> {
+                val shared = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.take(4000)
+                incoming.removeExtra(Intent.EXTRA_TEXT)
+                incoming.action = Intent.ACTION_MAIN
+                if (!shared.isNullOrBlank()) {
+                    pendingExternalCapture.value = ExternalCapturePayload(
+                        rawText = shared,
+                        sourceLabel = "来自系统分享",
+                        returnToCaller = true
+                    )
+                }
+            }
+            Intent.ACTION_PROCESS_TEXT -> {
+                val selected = incoming.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                    ?.toString()
+                    ?.trim()
+                    ?.take(4000)
+                incoming.removeExtra(Intent.EXTRA_PROCESS_TEXT)
+                incoming.action = Intent.ACTION_MAIN
+                if (!selected.isNullOrBlank()) {
+                    pendingExternalCapture.value = ExternalCapturePayload(
+                        rawText = selected,
+                        sourceLabel = "来自划词提取",
+                        returnToCaller = true
+                    )
+                }
+            }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIncomingCaptureIntent(intent)
         if (intent.getBooleanExtra(PomodoroForegroundService.EXTRA_OPEN_POMODORO_TAB, false)) {
             openPomodoroTabTrigger.intValue += 1
         }
@@ -286,6 +333,7 @@ class MainActivity : ComponentActivity() {
         if (!initialFocusMemoId.isNullOrBlank()) {
             pendingFocusMemoId.value = initialFocusMemoId
         }
+        handleIncomingCaptureIntent(intent)
 
         setContent {
             val systemDark = isSystemInDarkTheme()
@@ -335,6 +383,13 @@ class MainActivity : ComponentActivity() {
                         openPomodoroTabTrigger = openPomodoroTabTrigger.intValue,
                         pendingFocusMemoId = pendingFocusMemoId.value,
                         onConsumePendingFocusMemo = { pendingFocusMemoId.value = null },
+                        pendingExternalCapture = pendingExternalCapture.value,
+                        onConsumeExternalCapture = { shouldReturnToCaller ->
+                            pendingExternalCapture.value = null
+                            if (shouldReturnToCaller) {
+                                moveTaskToBack(true)
+                            }
+                        },
                         onUpdateAppPreferences = { updated ->
                             appPrefs = updated
                             immersiveFullscreenEnabled = updated.immersiveFullscreen
@@ -377,6 +432,8 @@ fun AppRoot(
     openPomodoroTabTrigger: Int = 0,
     pendingFocusMemoId: String? = null,
     onConsumePendingFocusMemo: () -> Unit = {},
+    pendingExternalCapture: ExternalCapturePayload? = null,
+    onConsumeExternalCapture: (shouldReturnToCaller: Boolean) -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
     onToggleDarkMode: () -> Unit,
     onSelectPalette: (CampusPalette) -> Unit = {},
@@ -454,6 +511,8 @@ fun AppRoot(
         openPomodoroTabTrigger = openPomodoroTabTrigger,
         pendingFocusMemoId = pendingFocusMemoId,
         onConsumePendingFocusMemo = onConsumePendingFocusMemo,
+        pendingExternalCapture = pendingExternalCapture,
+        onConsumeExternalCapture = onConsumeExternalCapture,
         onUpdateAppPreferences = onUpdateAppPreferences,
         onToggleDarkMode = onToggleDarkMode,
         onSelectPalette = onSelectPalette,
@@ -496,6 +555,8 @@ fun AuthenticatedCampusDDLApp(
     openPomodoroTabTrigger: Int = 0,
     pendingFocusMemoId: String? = null,
     onConsumePendingFocusMemo: () -> Unit = {},
+    pendingExternalCapture: ExternalCapturePayload? = null,
+    onConsumeExternalCapture: (shouldReturnToCaller: Boolean) -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
     onToggleDarkMode: () -> Unit,
     onSelectPalette: (CampusPalette) -> Unit = {},
@@ -1010,6 +1071,14 @@ fun AuthenticatedCampusDDLApp(
                                                             isEditorOpen = true
                                                         },
                                                         onOpenAiAssistant = { openAiAssistant(AiAssistantMode.PLAN_QA) },
+                                                        onOpenNoticeExtract = {
+                                                            editingMemoId = null
+                                                            openEditorWithNlp = true
+                                                            editorDefaultDeadline = 0L
+                                                            editorUseExactSlotTime = false
+                                                            isEditorOpen = true
+                                                        },
+                                                        onOpenFocusAnalytics = { showFocusAnalytics = true },
                                                         openStageBreakdownTrigger = openToolboxStageBreakdownTrigger,
                                                         aiConfigRevision = aiAssistantUiState.configRevision
                                                     )
@@ -1049,7 +1118,7 @@ fun AuthenticatedCampusDDLApp(
                         editorUseExactSlotTime = false
                         editingMemoId = null
                     },
-                    onSave = { existingId, title, plainContent, styleSpansJson, imageUrisJson, category, isAllDay, startTimeMillis, deadlineMillis, reminderMillis, reminderOffsetMinutes, reminderMode, repeatRule, location, isCompleted, isPinnedToNotification, showInCountdown, priority ->
+                    onSave = { existingId, title, plainContent, styleSpansJson, imageUrisJson, category, isAllDay, startTimeMillis, deadlineMillis, reminderMillis, reminderOffsetMinutes, reminderMode, repeatRule, location, isCompleted, isPinnedToNotification, showInCountdown, priority, estimatedPomodoros ->
                         viewModel.saveMemo(
                             context = context,
                             existingId = existingId,
@@ -1069,7 +1138,8 @@ fun AuthenticatedCampusDDLApp(
                             isCompleted = isCompleted,
                             isPinnedToNotification = isPinnedToNotification,
                             showInCountdown = showInCountdown,
-                            priority = priority
+                            priority = priority,
+                            estimatedPomodoros = estimatedPomodoros
                         )
                     }
                 )
@@ -1181,6 +1251,48 @@ fun AuthenticatedCampusDDLApp(
                     },
                     onDismiss = {
                         showAiAssistantSheet = false
+                        onSyncSystemBars()
+                    }
+                )
+            }
+
+            pendingExternalCapture?.let { capturePayload ->
+                QuickShareDdlExtractSheet(
+                    rawSharedText = capturePayload.rawText,
+                    sourceLabel = capturePayload.sourceLabel,
+                    availableCategories = categories,
+                    defaultCategory = appPreferences.defaultCategory,
+                    defaultReminderOffsetMinutes = appPreferences.defaultReminderOffsetMinutes,
+                    defaultReminderMode = appPreferences.defaultReminderMode,
+                    defaultShowInCountdown = appPreferences.defaultShowInCountdown,
+                    defaultDueHour = appPreferences.defaultDueHour,
+                    defaultDueMinute = appPreferences.defaultDueMinute,
+                    onSaveMemo = { title, plainContent, category, startTimeMillis, deadlineMillis, reminderMillis, reminderOffsetMinutes, reminderMode, location, showInCountdown, priority ->
+                        viewModel.saveMemo(
+                            context = context,
+                            existingId = null,
+                            title = title,
+                            plainContent = plainContent,
+                            styleSpansJson = "[]",
+                            imageUrisJson = "[]",
+                            category = category,
+                            isAllDay = false,
+                            startTimeMillis = startTimeMillis,
+                            deadlineMillis = deadlineMillis,
+                            reminderMillis = reminderMillis,
+                            reminderOffsetMinutes = reminderOffsetMinutes,
+                            reminderMode = reminderMode,
+                            repeatRule = "一次性日程",
+                            location = location,
+                            isCompleted = false,
+                            isPinnedToNotification = true,
+                            showInCountdown = showInCountdown,
+                            priority = priority,
+                            estimatedPomodoros = 0
+                        )
+                    },
+                    onFinished = { _ ->
+                        onConsumeExternalCapture(capturePayload.returnToCaller)
                         onSyncSystemBars()
                     }
                 )

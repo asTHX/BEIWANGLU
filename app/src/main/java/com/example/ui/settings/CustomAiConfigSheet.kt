@@ -58,6 +58,8 @@ import com.example.ui.components.AtelierOutlinedButton
 import com.example.ui.components.AtelierPrimaryButton
 import com.example.ui.components.AtelierTextField
 import com.example.ui.components.MinimalistToggleSwitch
+import com.example.ui.components.horizontalFadingEdge
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.CampusSpacing
@@ -125,7 +127,7 @@ fun CustomAiConfigSheet(
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 28.dp)
                 .testTag("custom_ai_config_sheet"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -137,11 +139,6 @@ fun CustomAiConfigSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "BYOK LLM ENGINE",
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                     Text(
                         text = "AI 模型与 API 配置",
                         style = EmphasizedTypography.headlineSmall,
@@ -164,9 +161,8 @@ fun CustomAiConfigSheet(
 
             // Enable toggle card
             Surface(
-                color = CampusDepth.editorialCardContainer(),
-                shape = CampusShapeTokens.large,
-                border = CampusDepth.hairlineBorder(),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = CampusShapeTokens.largeIncreased,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -228,7 +224,9 @@ fun CustomAiConfigSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AiProviderPreset.entries.forEach { preset ->

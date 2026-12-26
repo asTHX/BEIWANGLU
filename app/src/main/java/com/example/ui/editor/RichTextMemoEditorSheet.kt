@@ -38,10 +38,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -110,6 +112,7 @@ import com.example.ui.components.AtelierTimePickerDialog
 import com.example.ui.components.FullscreenImageViewerDialog
 import com.example.ui.components.MinimalistToggleSwitch
 import com.example.ui.components.atelierHorizonGlow
+import com.example.ui.components.horizontalFadingEdge
 import com.example.ui.components.parseCategoryColor
 import com.example.ui.components.parseCategoryInkColor
 import com.example.ui.theme.CampusDepth
@@ -128,15 +131,15 @@ import java.util.Locale
 private val REMINDER_OFFSETS = listOf(
     -1 to "不提醒",
     0 to "准时提醒",
-    5 to "5分钟前",
-    15 to "15分钟前",
-    30 to "30分钟前",
-    60 to "1小时前",
-    120 to "2小时前",
-    360 to "6小时前",
-    1440 to "1天前",
-    2880 to "2天前",
-    4320 to "3天前"
+    5 to "5 分钟前",
+    15 to "15 分钟前",
+    30 to "30 分钟前",
+    60 to "1 小时前",
+    120 to "2 小时前",
+    360 to "6 小时前",
+    1440 to "1 天前",
+    2880 to "2 天前",
+    4320 to "3 天前"
 )
 
 private val REPEAT_OPTIONS = listOf(
@@ -184,7 +187,8 @@ fun RichTextMemoEditorSheet(
         isCompleted: Boolean,
         isPinnedToNotification: Boolean,
         showInCountdown: Boolean,
-        priority: Long
+        priority: Long,
+        estimatedPomodoros: Int
     ) -> Unit
 ) {
     val context = LocalContext.current
@@ -201,11 +205,12 @@ fun RichTextMemoEditorSheet(
     ) {
         if (initialMemo != null) {
             val rawEnd = if (initialMemo.deadlineMillis > 0L) initialMemo.deadlineMillis else now + 3600_000L
-            val rawStart = if (initialMemo.startTimeMillis > 0L) initialMemo.startTimeMillis else (rawEnd - 3600_000L).coerceAtLeast(0L)
+            val rawStart = if (initialMemo.startTimeMillis > 0L) initialMemo.startTimeMillis else 0L
             if (initialMemo.isAllDay) {
+                val allDayAnchor = if (rawStart > 0L) rawStart else rawEnd
                 Pair(
-                    MemoTimeEngine.normalizeToStartOfDay(rawStart),
-                    MemoTimeEngine.normalizeToEndOfDay(rawEnd.coerceAtLeast(rawStart))
+                    MemoTimeEngine.normalizeToStartOfDay(allDayAnchor),
+                    MemoTimeEngine.normalizeToEndOfDay(rawEnd.coerceAtLeast(allDayAnchor))
                 )
             } else {
                 Pair(rawStart, rawEnd)
@@ -222,7 +227,7 @@ fun RichTextMemoEditorSheet(
             val end = cal.timeInMillis
             Pair(start, end)
         } else if (initialDefaultDeadlineMillis > 0L) {
-            // Calendar date override (external date selected)
+            // Calendar date override (external date selected): deadline-only unless user explicitly sets start time
             val isTargetToday = MemoViewModel.isSameDay(initialDefaultDeadlineMillis, now)
             if (isTargetToday) {
                 val end = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoDueMillis(
@@ -230,11 +235,7 @@ fun RichTextMemoEditorSheet(
                     defaultHour = defaultDueHour,
                     defaultMinute = defaultDueMinute
                 )
-                val start = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoStartMillis(
-                    nowMillis = now,
-                    dueMillis = end
-                )
-                Pair(start, end)
+                Pair(0L, end)
             } else {
                 val cal = Calendar.getInstance().apply {
                     timeInMillis = initialDefaultDeadlineMillis
@@ -243,22 +244,16 @@ fun RichTextMemoEditorSheet(
                     set(Calendar.SECOND, 0)
                     set(Calendar.MILLISECOND, 0)
                 }
-                val end = cal.timeInMillis
-                val start = (end - 3600_000L).coerceAtLeast(MemoTimeEngine.normalizeToStartOfDay(end))
-                Pair(start, end)
+                Pair(0L, cal.timeInMillis)
             }
         } else {
-            // Standard new memo creation without external override: use user's configured default due time
+            // Standard new memo creation without external override: deadline-only (no fabricated start time)
             val end = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoDueMillis(
                 nowMillis = now,
                 defaultHour = defaultDueHour,
                 defaultMinute = defaultDueMinute
             )
-            val start = com.example.system.ReminderSchedulePolicy.computeDefaultNewMemoStartMillis(
-                nowMillis = now,
-                dueMillis = end
-            )
-            Pair(start, end)
+            Pair(0L, end)
         }
     }
 
@@ -329,6 +324,9 @@ fun RichTextMemoEditorSheet(
     var priority by rememberSaveable(initialMemo?.id) {
         mutableLongStateOf(initialMemo?.priority ?: 2L)
     }
+    var estimatedPomodoros by rememberSaveable(initialMemo?.id) {
+        mutableIntStateOf((initialMemo?.estimatedPomodoros ?: 0).coerceIn(0, 12))
+    }
 
     var showReminderDialog by remember { mutableStateOf(false) }
     var showRepeatDialog by remember { mutableStateOf(false) }
@@ -338,11 +336,12 @@ fun RichTextMemoEditorSheet(
         mutableStateOf(openNoticeExtractInitially)
     }
     var noticeRawInput by rememberSaveable { mutableStateOf("") }
-    var detectedClipboardNotice by remember { mutableStateOf<ParsedCampusNotice?>(null) }
+    var titleErrorHint by remember { mutableStateOf<String?>(null) }
     val clipboardManager = LocalClipboardManager.current
 
     fun applyParsedNotice(parsed: ParsedCampusNotice) {
         title = parsed.title
+        titleErrorHint = null
         savedBodyText = parsed.plainContent
         textFieldValue = TextFieldValue(
             text = parsed.plainContent,
@@ -360,27 +359,6 @@ fun RichTextMemoEditorSheet(
         startTimeMillis = parsed.startTimeMillis
         deadlineMillis = parsed.deadlineMillis
         isAllDay = false
-        detectedClipboardNotice = null
-    }
-
-    LaunchedEffect(initialMemo?.id) {
-        if (initialMemo == null && title.isBlank() && savedBodyText.isBlank()) {
-            val clipText = clipboardManager.getText()?.text?.trim().orEmpty()
-            val campusKeywords = listOf(
-                "通知", "截止", "提交", "作业", "实验", "考试", "答辩",
-                "课程", "学院", "教室", "教", "点", "明天", "后天", "下周", "DDL", "ddl"
-            )
-            if (clipText.length in 8..600 && campusKeywords.any { clipText.contains(it) }) {
-                val parsed = CampusAcademicHelper.parseCampusNoticeText(
-                    rawText = clipText,
-                    nowMillis = System.currentTimeMillis(),
-                    context = context
-                )
-                if (parsed.title.isNotBlank()) {
-                    detectedClipboardNotice = parsed
-                }
-            }
-        }
     }
 
     val fullDateTimeFormat = remember { SimpleDateFormat("yyyy.MM.dd HH:mm", Locale.CHINA) }
@@ -472,13 +450,24 @@ fun RichTextMemoEditorSheet(
     }
 
     fun submitMemo() {
-        val finalTitle = title.trim().ifEmpty {
-            textFieldValue.text.trim().take(24).ifEmpty { "新建备忘" }
+        val trimmedTitle = title.trim()
+        val firstBodyLine = textFieldValue.text
+            .lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
+        if (trimmedTitle.isEmpty() && firstBodyLine.isEmpty()) {
+            titleErrorHint = "请输入备忘标题"
+            android.widget.Toast.makeText(context, "请输入备忘标题", android.widget.Toast.LENGTH_SHORT).show()
+            return
         }
+        titleErrorHint = null
+        val finalTitle = trimmedTitle.ifEmpty { firstBodyLine.take(20) }
         val finalStartMillis = if (!hasDeadline) {
             0L
         } else if (isAllDay) {
-            MemoTimeEngine.normalizeToStartOfDay(startTimeMillis)
+            val anchor = if (startTimeMillis > 0L) startTimeMillis else deadlineMillis
+            MemoTimeEngine.normalizeToStartOfDay(anchor)
         } else {
             startTimeMillis
         }
@@ -537,7 +526,8 @@ fun RichTextMemoEditorSheet(
             initialMemo?.isCompleted ?: false,
             isPinnedToNotification,
             showInCountdown && hasDeadline,
-            if (reminderMode == "ALARM" && hasDeadline) 3L else priority
+            if (reminderMode == "ALARM" && hasDeadline) 3L else priority,
+            estimatedPomodoros.coerceIn(0, 12)
         )
         onDismiss()
     }
@@ -608,7 +598,7 @@ fun RichTextMemoEditorSheet(
                                 .testTag("save_memo_btn")
                         ) {
                             Text(
-                                text = "完成",
+                                text = "保存",
                                 style = EmphasizedTypography.labelLarge
                             )
                         }
@@ -628,63 +618,6 @@ fun RichTextMemoEditorSheet(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Silent Clipboard Notice Sniffer Banner
-                    AnimatedVisibility(
-                        visible = detectedClipboardNotice != null,
-                        enter = CampusMotion.panelExpandEnter(reducedMotion),
-                        exit = CampusMotion.panelShrinkExit(reducedMotion)
-                    ) {
-                        detectedClipboardNotice?.let { clipParsed ->
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.large)
-                                    .clickable { applyParsedNotice(clipParsed) }
-                                    .testTag("clipboard_notice_autofill_banner")
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "检测到剪贴板群通知 · 一键智能填入",
-                                            style = EmphasizedTypography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                        Text(
-                                            text = clipParsed.summaryHint.ifBlank { clipParsed.title },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    IconButton(onClick = { detectedClipboardNotice = null }) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Close,
-                                            contentDescription = "忽略",
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
 
                     // Sculptural Category Pill Bar
                     Row(
@@ -694,7 +627,9 @@ fun RichTextMemoEditorSheet(
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .horizontalScroll(rememberScrollState()),
+                                .horizontalFadingEdge()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(end = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -789,10 +724,6 @@ fun RichTextMemoEditorSheet(
                                         .minimumInteractiveComponentSize()
                                         .clip(CampusShapeTokens.pill)
                                         .clickable(role = Role.Button) {
-                                            val clipText = clipboardManager.getText()?.text?.trim().orEmpty()
-                                            if (clipText.length >= 6 && noticeRawInput.isBlank()) {
-                                                noticeRawInput = clipText
-                                            }
                                             showNoticeExtractDialog = true
                                         }
                                         .testTag("smart_notice_extract_btn")
@@ -819,22 +750,38 @@ fun RichTextMemoEditorSheet(
 
                             BasicTextField(
                                 value = title,
-                                onValueChange = { title = it },
+                                onValueChange = {
+                                    title = it
+                                    if (titleErrorHint != null && it.isNotBlank()) {
+                                        titleErrorHint = null
+                                    }
+                                },
                                 singleLine = true,
                                 textStyle = EmphasizedTypography.headlineSmall.copy(
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 decorationBox = { innerTextField ->
-                                    Box(modifier = Modifier.fillMaxWidth()) {
-                                        if (title.isEmpty()) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        Box(modifier = Modifier.fillMaxWidth()) {
+                                            if (title.isEmpty()) {
+                                                Text(
+                                                    text = "写下待办事项或课程 DDL...",
+                                                    style = EmphasizedTypography.headlineSmall,
+                                                    color = MaterialTheme.colorScheme.solidMutedTextOnSurface(0.48f)
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                        titleErrorHint?.let { hint ->
+                                            Spacer(modifier = Modifier.height(4.dp))
                                             Text(
-                                                text = "写下待办事项或课程 DDL...",
-                                                style = EmphasizedTypography.headlineSmall,
-                                                color = MaterialTheme.colorScheme.solidMutedTextOnSurface(0.48f)
+                                                text = hint,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.testTag("editor_title_error_hint")
                                             )
                                         }
-                                        innerTextField()
                                     }
                                 },
                                 modifier = Modifier
@@ -1026,40 +973,22 @@ fun RichTextMemoEditorSheet(
                                             onCheckedChange = { checked ->
                                                 isAllDay = checked
                                                 if (checked) {
-                                                    startTimeMillis = MemoTimeEngine.normalizeToStartOfDay(startTimeMillis)
+                                                    val anchor = if (startTimeMillis > 0L) startTimeMillis else deadlineMillis
+                                                    startTimeMillis = MemoTimeEngine.normalizeToStartOfDay(anchor)
                                                     deadlineMillis = MemoTimeEngine.normalizeToEndOfDay(
                                                         deadlineMillis.coerceAtLeast(startTimeMillis)
                                                     )
                                                 } else {
-                                                    val nowMs = System.currentTimeMillis()
-                                                    if (MemoTimeEngine.isSameDay(startTimeMillis, nowMs)) {
-                                                        startTimeMillis = nowMs
-                                                        val nextHourCal = Calendar.getInstance().apply {
-                                                            timeInMillis = nowMs
-                                                            add(Calendar.HOUR_OF_DAY, 1)
-                                                            set(Calendar.MINUTE, 0)
-                                                            set(Calendar.SECOND, 0)
-                                                            set(Calendar.MILLISECOND, 0)
-                                                        }
-                                                        deadlineMillis = nextHourCal.timeInMillis
-                                                    } else {
-                                                        val startCal = Calendar.getInstance().apply {
-                                                            timeInMillis = startTimeMillis
-                                                            set(Calendar.HOUR_OF_DAY, 8)
-                                                            set(Calendar.MINUTE, 0)
-                                                            set(Calendar.SECOND, 0)
-                                                            set(Calendar.MILLISECOND, 0)
-                                                        }
-                                                        val endCal = Calendar.getInstance().apply {
-                                                            timeInMillis = deadlineMillis.coerceAtLeast(startTimeMillis)
-                                                            set(Calendar.HOUR_OF_DAY, 9)
-                                                            set(Calendar.MINUTE, 0)
-                                                            set(Calendar.SECOND, 0)
-                                                            set(Calendar.MILLISECOND, 0)
-                                                        }
-                                                        startTimeMillis = startCal.timeInMillis
-                                                        deadlineMillis = endCal.timeInMillis.coerceAtLeast(startTimeMillis + 3600_000L)
+                                                    val anchorDay = if (deadlineMillis > 0L) deadlineMillis else System.currentTimeMillis()
+                                                    val endCal = Calendar.getInstance().apply {
+                                                        timeInMillis = anchorDay
+                                                        set(Calendar.HOUR_OF_DAY, defaultDueHour.coerceIn(0, 23))
+                                                        set(Calendar.MINUTE, defaultDueMinute.coerceIn(0, 59))
+                                                        set(Calendar.SECOND, 0)
+                                                        set(Calendar.MILLISECOND, 0)
                                                     }
+                                                    startTimeMillis = 0L
+                                                    deadlineMillis = endCal.timeInMillis
                                                 }
                                             },
                                             modifier = Modifier.testTag("editor_all_day_switch")
@@ -1068,14 +997,21 @@ fun RichTextMemoEditorSheet(
 
                                     EditorHairline()
 
-                                    // 开始时间 Row
+                                    // 开始时间 Row (选填：未设置时不误判为「进行中」)
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .defaultMinSize(minHeight = 48.dp)
                                             .clickable {
+                                                val pickerSeed = if (startTimeMillis > 0L) {
+                                                    startTimeMillis
+                                                } else if (deadlineMillis > 0L) {
+                                                    (deadlineMillis - 3600_000L).coerceAtLeast(MemoTimeEngine.normalizeToStartOfDay(deadlineMillis))
+                                                } else {
+                                                    System.currentTimeMillis()
+                                                }
                                                 pickDateTime(
-                                                    initialMs = startTimeMillis,
+                                                    initialMs = pickerSeed,
                                                     dateOnly = isAllDay,
                                                     isStartBound = true
                                                 ) { picked ->
@@ -1103,28 +1039,44 @@ fun RichTextMemoEditorSheet(
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 fontWeight = FontWeight.Medium
                                             )
-                                            AtelierTag(
-                                                text = CampusAcademicHelper.formatShortWeekTag(context, startTimeMillis),
-                                                isTabular = true
-                                            )
+                                            if (startTimeMillis > 0L) {
+                                                AtelierTag(
+                                                    text = CampusAcademicHelper.formatShortWeekTag(context, startTimeMillis),
+                                                    isTabular = true
+                                                )
+                                            }
                                         }
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                text = if (isAllDay) {
-                                                    "${allDayDateFormat.format(Date(startTimeMillis))} 全天"
-                                                } else {
-                                                    fullDateTimeFormat.format(Date(startTimeMillis))
+                                                text = when {
+                                                    startTimeMillis <= 0L && !isAllDay -> "不设开始（仅截止）"
+                                                    isAllDay -> "${allDayDateFormat.format(Date(startTimeMillis.takeIf { it > 0L } ?: deadlineMillis))} 全天"
+                                                    else -> fullDateTimeFormat.format(Date(startTimeMillis))
                                                 },
                                                 style = ChronoTypography.telemetryPill,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Icon(
-                                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(18.dp)
-                                            )
+                                            if (!isAllDay && startTimeMillis > 0L) {
+                                                IconButton(
+                                                    onClick = { startTimeMillis = 0L },
+                                                    modifier = Modifier.testTag("clear_start_time_btn")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Close,
+                                                        contentDescription = "清除开始时间",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            } else {
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(
+                                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -1146,7 +1098,7 @@ fun RichTextMemoEditorSheet(
                                                         if (startTimeMillis > picked) {
                                                             startTimeMillis = MemoTimeEngine.normalizeToStartOfDay(picked)
                                                         }
-                                                    } else if (startTimeMillis > picked) {
+                                                    } else if (startTimeMillis > 0L && startTimeMillis > picked) {
                                                         startTimeMillis = (picked - 3600_000L).coerceAtLeast(0L)
                                                     }
                                                 }
@@ -1214,6 +1166,89 @@ fun RichTextMemoEditorSheet(
                                             onCheckedChange = { showInCountdown = it },
                                             modifier = Modifier.testTag("editor_show_in_countdown_switch")
                                         )
+                                    }
+                                }
+                            }
+
+                            EditorHairline()
+
+                            // Optional Estimated Pomodoro Rounds Stepper (0 = 不设, 1..12 轮)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 56.dp)
+                                    .padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "预估专注轮数",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "可选 · 默认不设，每轮约 25 分钟",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Surface(
+                                    shape = CampusShapeTokens.pill,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                if (estimatedPomodoros > 0) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    estimatedPomodoros -= 1
+                                                }
+                                            },
+                                            enabled = estimatedPomodoros > 0,
+                                            modifier = Modifier.testTag("editor_est_pomodoro_dec")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Remove,
+                                                contentDescription = "减少预估专注轮数",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = if (estimatedPomodoros <= 0) "不设" else "$estimatedPomodoros 轮",
+                                            style = ChronoTypography.telemetryPill,
+                                            color = if (estimatedPomodoros > 0) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier
+                                                .padding(horizontal = 4.dp)
+                                                .testTag("editor_est_pomodoro_value")
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                if (estimatedPomodoros < 12) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    estimatedPomodoros += 1
+                                                }
+                                            },
+                                            enabled = estimatedPomodoros < 12,
+                                            modifier = Modifier.testTag("editor_est_pomodoro_inc")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Add,
+                                                contentDescription = "增加预估专注轮数",
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1518,7 +1553,7 @@ fun RichTextMemoEditorSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(80.dp))
                 }
 
                 // 3. Pinned Keyboard-Safe Formatting & Attachment Dock

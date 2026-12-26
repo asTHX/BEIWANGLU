@@ -117,9 +117,9 @@ private val QUICK_ACTION_SUGGESTIONS = listOf(
         label = "粘贴群通知提取 DDL",
         fillOnlyPrefix = "请帮我从下面这段群通知中提取 DDL：\n"
     ),
-    AiSuggestionPrompt(label = "下月10号交毛概论文，拆成4步"),
+    AiSuggestionPrompt(label = "下月 10 号交毛概论文，拆成 4 步"),
     AiSuggestionPrompt(label = "高数作业标紧急并设闹钟提醒"),
-    AiSuggestionPrompt(label = "开45分钟专注，配暖炉微火")
+    AiSuggestionPrompt(label = "开 45 分钟专注，配暖炉微火")
 )
 
 private val PLAN_QA_SUGGESTIONS = listOf(
@@ -723,7 +723,7 @@ private fun AiConfiguredEmptyState(
         }
     }
     val headline = when (mode) {
-        AiAssistantMode.QUICK_ACTION -> "一句话速记、修改或开启专注"
+        AiAssistantMode.QUICK_ACTION -> "告诉我你想安排什么任务？"
         AiAssistantMode.PLAN_QA -> "结合近期 DDL 与专注记录做排期复盘"
     }
     val subline = when (mode) {

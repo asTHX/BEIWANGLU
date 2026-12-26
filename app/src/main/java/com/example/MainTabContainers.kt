@@ -416,10 +416,13 @@ internal fun AssistantTabContainer(
     onSwitchToPomodoro: () -> Unit,
     onOpenMemo: (MemoItem) -> Unit,
     onOpenAiAssistant: () -> Unit = {},
+    onOpenNoticeExtract: () -> Unit = {},
+    onOpenFocusAnalytics: () -> Unit = {},
     openStageBreakdownTrigger: Int = 0,
     aiConfigRevision: Int = 0
 ) {
     val aiPlannerState by viewModel.aiPlannerState.collectAsStateWithLifecycle()
+    val pomodoroState by pomodoroViewModel.uiState.collectAsStateWithLifecycle()
 
     KeepAliveAndAiScreen(
         allMemos = allMemos,
@@ -460,6 +463,9 @@ internal fun AssistantTabContainer(
         onOpenMemo = onOpenMemo,
         onShowMessage = viewModel::showMessage,
         onOpenAiAssistant = onOpenAiAssistant,
+        onOpenNoticeExtract = onOpenNoticeExtract,
+        onOpenFocusAnalytics = onOpenFocusAnalytics,
+        todayFocusMinutes = pomodoroState.totalFocusMinutes,
         openStageBreakdownTrigger = openStageBreakdownTrigger,
         aiConfigRevision = aiConfigRevision
     )

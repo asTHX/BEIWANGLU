@@ -497,7 +497,8 @@ class MemoViewModel(
         isCompleted: Boolean,
         isPinnedToNotification: Boolean,
         showInCountdown: Boolean = true,
-        priority: Long
+        priority: Long,
+        estimatedPomodoros: Int = 0
     ) {
         viewModelScope.launch {
             val rawStart = if (deadlineMillis <= 0L) {
@@ -563,7 +564,8 @@ class MemoViewModel(
                     isCompleted = isCompleted,
                     isPinnedToNotification = isPinnedToNotification,
                     showInCountdown = showInCountdown,
-                    priority = priority
+                    priority = priority,
+                    estimatedPomodoros = estimatedPomodoros.coerceIn(0, 12)
                 )
                 result.onSuccess { newId ->
                     val createdItem = MemoItem(
@@ -581,7 +583,8 @@ class MemoViewModel(
                         repeatRule = repeatRule,
                         location = location,
                         showInCountdown = showInCountdown,
-                        priority = priority
+                        priority = priority,
+                        estimatedPomodoros = estimatedPomodoros.coerceIn(0, 12)
                     )
                     val now = System.currentTimeMillis()
                     val smartConfig = com.example.system.SmartDdlReminderConfig.load(context)
@@ -611,7 +614,8 @@ class MemoViewModel(
                     }
                     emitSnackbar(
                         buildSaveFeedbackMessage(
-                            prefix = "备忘已保存",
+                            context = context,
+                            prefix = "已保存",
                             reminderOffsetMinutes = effectiveReminderOffset,
                             reminderMode = reminderMode,
                             reminderMillis = normReminder,
@@ -645,6 +649,7 @@ class MemoViewModel(
                     showInCountdown = showInCountdown,
                     priority = priority,
                     focusedMinutes = existingMemo?.focusedMinutes ?: 0,
+                    estimatedPomodoros = estimatedPomodoros.coerceIn(0, 12),
                     projectId = existingMemo?.projectId.orEmpty(),
                     projectTitle = existingMemo?.projectTitle.orEmpty()
                 )
@@ -680,7 +685,8 @@ class MemoViewModel(
                     }
                     emitSnackbar(
                         buildSaveFeedbackMessage(
-                            prefix = "备忘已更新",
+                            context = context,
+                            prefix = "已更新",
                             reminderOffsetMinutes = effectiveReminderOffset,
                             reminderMode = reminderMode,
                             reminderMillis = normReminder,
@@ -695,6 +701,7 @@ class MemoViewModel(
     }
 
     private fun buildSaveFeedbackMessage(
+        context: Context,
         prefix: String,
         reminderOffsetMinutes: Int,
         reminderMode: String,
@@ -702,22 +709,38 @@ class MemoViewModel(
         smartConfig: com.example.system.SmartDdlReminderConfig? = null
     ): String {
         if (reminderOffsetMinutes < 0) return prefix
-        if (smartConfig != null && smartConfig.enabled && smartConfig.tiersMinutes.isNotEmpty()) {
-            val alarmNote = if (smartConfig.useSystemAlarmClock || reminderMode == "ALARM") "并联动系统闹钟" else ""
-            return "$prefix · 已注册 ${smartConfig.tiersMinutes.size} 级智能提醒梯度$alarmNote"
+        val hasSmartGradient = smartConfig != null && smartConfig.enabled && smartConfig.tiersMinutes.isNotEmpty()
+        if (!hasSmartGradient && reminderMillis <= 0L) return prefix
+
+        val hasNotifPerm = DDLNotificationHelper.hasNotificationPermission(context)
+        if (!hasNotifPerm) {
+            return "$prefix（尚未开启通知权限，暂无法推送提醒）"
         }
-        if (reminderMillis <= 0L) return prefix
+
+        val canExactAlarm = com.example.system.OemKeepAliveHelper.canScheduleExactAlarms(context)
+        if (!canExactAlarm) {
+            return "$prefix（尚未授权精确闹钟，当前仅推送通知提醒）"
+        }
+
+        if (hasSmartGradient && smartConfig != null) {
+            return if (smartConfig.useSystemAlarmClock || reminderMode == "ALARM") {
+                "$prefix，将在截止前按梯度提醒并联动系统闹钟"
+            } else {
+                "$prefix，已注册 ${smartConfig.tiersMinutes.size} 级智能提醒梯度"
+            }
+        }
+
         val now = System.currentTimeMillis()
         return when (reminderMode) {
             "NOTIFICATION_CONTINUOUS" -> {
-                "$prefix · 已开启持续提醒（${MemoAlarmScheduler.formatContinuousScheduleSummary(reminderOffsetMinutes)}）"
+                "$prefix，已开启持续提醒（${MemoAlarmScheduler.formatContinuousScheduleSummary(reminderOffsetMinutes)}）"
             }
             "ALARM" -> {
-                "$prefix · 已同步系统闹钟（${MemoAlarmScheduler.formatDateTime(reminderMillis)}）"
+                "$prefix，将于 ${MemoAlarmScheduler.formatDateTime(reminderMillis)} 联动系统闹钟提醒"
             }
             else -> {
                 if (reminderMillis > now) {
-                    "$prefix · 将于 ${MemoAlarmScheduler.formatDateTime(reminderMillis)} 准时弹窗提醒"
+                    "$prefix，将于 ${MemoAlarmScheduler.formatDateTime(reminderMillis)} 准时推送提醒"
                 } else {
                     prefix
                 }
@@ -839,6 +862,7 @@ class MemoViewModel(
                         showInCountdown = m.showInCountdown,
                         priority = m.priority,
                         focusedMinutes = m.focusedMinutes,
+                        estimatedPomodoros = m.estimatedPomodoros,
                         projectId = m.projectId,
                         projectTitle = m.projectTitle
                     ).onSuccess { newId ->
@@ -1569,7 +1593,7 @@ class MemoViewModel(
         viewModelScope.launch {
             val now = System.currentTimeMillis()
             val dayMs = 24L * 60 * 60 * 1000L
-            val sharedProjectId = UUID.randomUUID().toString()
+            val sharedProjectId = "proj_${UUID.randomUUID().toString().take(8)}"
             val cleanProjectTitle = projectTitle.trim().take(60).ifEmpty { "阶段计划" }
 
             selectedSubtasks.forEach { sub ->
@@ -1581,7 +1605,7 @@ class MemoViewModel(
                     set(Calendar.MILLISECOND, 0)
                 }
                 val deadline = deadlineCal.timeInMillis.coerceAtLeast(now + 2 * 3600_000L)
-                val startTime = (deadline - 2 * 3600_000L).coerceAtLeast(now)
+                val startTime = 0L
                 val reminder = if (defaultReminderOffsetMinutes < 0) {
                     0L
                 } else {

@@ -771,11 +771,6 @@ internal fun <T> MinimalistOptionPickerSheet(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text(
-                    text = "PREFERENCE OPTION",
-                    style = ChronoTypography.eyebrowCode,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
                     text = title,
                     style = EmphasizedTypography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface

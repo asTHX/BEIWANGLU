@@ -47,7 +47,7 @@ enum class SystemAlarmLinkScope(
     FINAL_WINDOW(
         id = "FINAL_WINDOW",
         label = "临近 24 小时梯度",
-        shortLabel = "24h内强唤醒",
+        shortLabel = "24h 内强唤醒",
         subtitle = "距截止 24 小时内的梯度注册为系统级 AlarmClock 闹钟，更早梯度用轻量通知"
     ),
     ALL_TIERS(
@@ -148,19 +148,19 @@ data class SmartDdlReminderConfig(
             SmartReminderPreset(
                 id = "light",
                 label = "轻度提醒",
-                subtitle = "1天 · 2小时",
+                subtitle = "1 天 · 2 小时",
                 tiersMinutes = listOf(1440, 120)
             ),
             SmartReminderPreset(
                 id = "campus_standard",
                 label = "校园标准",
-                subtitle = "3天 · 1天 · 3小时 · 30分",
+                subtitle = "3 天 · 1 天 · 3 小时 · 30 分",
                 tiersMinutes = listOf(4320, 1440, 180, 30)
             ),
             SmartReminderPreset(
                 id = "exam_sprint",
                 label = "考前强攻",
-                subtitle = "7天 · 3天 · 1天 · 6小时 · 1小时",
+                subtitle = "7 天 · 3 天 · 1 天 · 6 小时 · 1 小时",
                 tiersMinutes = listOf(10080, 4320, 1440, 360, 60)
             )
         )
@@ -228,7 +228,7 @@ data class SmartDdlReminderConfig(
         fun formatOffsetLabel(minutes: Int, withPrefix: Boolean = false): String {
             if (minutes == -1) return "不提醒"
             if (minutes == 0) return if (withPrefix) "准时到期提醒" else "准时"
-            if (minutes < 0) return "超时${-minutes}分钟"
+            if (minutes < 0) return "超时 ${-minutes} 分钟"
 
             val days = minutes / 1440
             val remAfterDays = minutes % 1440
@@ -236,11 +236,11 @@ data class SmartDdlReminderConfig(
             val mins = remAfterDays % 60
 
             val body = when {
-                days > 0 && hours > 0 -> "${days}天${hours}小时"
-                days > 0 -> "${days}天"
-                hours > 0 && mins > 0 -> "${hours}小时${mins}分钟"
-                hours > 0 -> "${hours}小时"
-                else -> "${mins}分钟"
+                days > 0 && hours > 0 -> "$days 天 $hours 小时"
+                days > 0 -> "$days 天"
+                hours > 0 && mins > 0 -> "$hours 小时 $mins 分钟"
+                hours > 0 -> "$hours 小时"
+                else -> "$mins 分钟"
             }
             return if (withPrefix) "提前 $body" else "${body}前"
         }
@@ -252,11 +252,11 @@ data class SmartDdlReminderConfig(
             val hours = remAfterDays / 60
             val mins = remAfterDays % 60
             return when {
-                days > 0 && hours > 0 -> "${days}天${hours}时"
-                days > 0 -> "${days}天"
-                hours > 0 && mins > 0 -> "${hours}时${mins}分"
-                hours > 0 -> "${hours}小时"
-                else -> "${mins}分"
+                days > 0 && hours > 0 -> "$days 天 $hours 时"
+                days > 0 -> "$days 天"
+                hours > 0 && mins > 0 -> "$hours 时 $mins 分"
+                hours > 0 -> "$hours 小时"
+                else -> "$mins 分"
             }
         }
     }

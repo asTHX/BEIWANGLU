@@ -100,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -333,7 +334,7 @@ fun ImmersiveFocusClockOverlay(
                 axleNotch = lerp(scheme.background, scheme.onSurface, 0.38f),
                 digitInk = ink,
                 accentInk = phaseAccent,
-                hudContainer = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                hudContainer = scheme.surfaceContainerHigh,
                 hudBorder = scheme.outlineVariant.copy(alpha = 0.72f),
                 hudOnSurface = scheme.onSurface,
                 hudPrimaryFill = scheme.primary,
@@ -368,8 +369,8 @@ fun ImmersiveFocusClockOverlay(
                 axleNotch = Color(0xFF0C0C10),
                 digitInk = ink,
                 accentInk = lerp(phaseAccent, Color.White, 0.22f),
-                hudContainer = Color(0xDF141519),
-                hudBorder = Color.White.copy(alpha = 0.12f),
+                hudContainer = Color(0xFF141519),
+                hudBorder = Color.White.copy(alpha = 0.14f),
                 hudOnSurface = warmIvory,
                 hudPrimaryFill = ink,
                 hudOnPrimaryFill = Color(0xFF101114),
@@ -438,6 +439,7 @@ fun ImmersiveFocusClockOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .zIndex(100f)
             .background(animatedBackdrop)
             .drawBehind {
                 if (size.width > 0f && size.height > 0f) {
@@ -691,9 +693,15 @@ fun ImmersiveFocusClockOverlay(
                         )
                     }
 
+                    val cycleDotsAlpha by animateFloatAsState(
+                        targetValue = if (wideLayout && showControls) 0f else 1f,
+                        animationSpec = tween(CampusMotion.duration(180, reducedMotion)),
+                        label = "immersive_cycle_dots_alpha"
+                    )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.alpha(cycleDotsAlpha)
                     ) {
                         for (i in 0 until engineState.cyclesPerLongBreak) {
                             val completed = i < engineState.cycleCompletedCount
@@ -769,6 +777,7 @@ fun ImmersiveFocusClockOverlay(
                 slideOutVertically(tween(CampusMotion.duration(180, reducedMotion), easing = CampusMotion.EaseInQuick)) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .zIndex(10f)
                 .navigationBarsPadding()
                 .padding(bottom = 16.dp, start = 14.dp, end = 14.dp)
         ) {
@@ -844,7 +853,7 @@ fun ImmersiveFocusClockOverlay(
 
                     ImmersiveHudAction(
                         icon = Icons.Filled.Vibration,
-                        label = if (hapticTickEnabled) "微震开" else "微震关",
+                        label = if (hapticTickEnabled) "震动开" else "震动关",
                         tint = if (hapticTickEnabled) targetPalette.accentInk else targetPalette.hudOnSurface.copy(alpha = 0.60f),
                         testTag = "immersive_haptic_toggle_btn",
                         onClick = { hapticTickEnabled = !hapticTickEnabled }

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.data.model.MemoItem
 import com.example.system.CampusAcademicHelper
 import com.example.system.MemoTimeEngine
@@ -603,24 +604,35 @@ private fun MonthHeatmapPage(
                             MaterialTheme.colorScheme.primary
                         }
 
+                        val cellScale by androidx.compose.animation.core.animateFloatAsState(
+                            targetValue = if (isSelected) 1.04f else 1.0f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                            ),
+                            label = "calendar_heatmap_scale_$dayNumber"
+                        )
+
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .aspectRatio(1f)
+                                .zIndex(if (isSelected) 1f else 0f)
+                                .graphicsLayer {
+                                    scaleX = cellScale
+                                    scaleY = cellScale
+                                }
                                 .clip(CampusShapeTokens.small)
                                 .background(cellBg)
-                                .border(
-                                    width = when {
-                                        isSelected -> 1.8.dp
-                                        isToday -> 1.25.dp
-                                        else -> 0.75.dp
-                                    },
-                                    color = when {
-                                        isSelected -> MaterialTheme.colorScheme.onSurface
-                                        isToday -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                                    },
-                                    shape = CampusShapeTokens.small
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = CampusShapeTokens.small
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .clickable(role = Role.Button) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -657,6 +669,19 @@ private fun MonthHeatmapPage(
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     softWrap = false
+                                )
+                            }
+
+                            if (isToday) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (useLightText) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.primary
+                                        )
                                 )
                             }
                         }
@@ -1007,18 +1032,18 @@ private fun WeekCalendarPage(
                 )
 
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = CampusShapeTokens.medium,
                     color = cardBg,
                     border = if (isSelected) {
                         CampusDepth.hairlineBorder(
                             highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
                         )
                     } else {
-                        CampusDepth.hairlineBorder()
+                        null
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.medium)
+                        .clip(CampusShapeTokens.medium)
                         .clickable(role = Role.Button) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelectDate(dayMs)
@@ -1099,27 +1124,21 @@ private fun WeekCalendarPage(
                                 dayTasks.forEach { task ->
                                     val categoryFill = parseCategoryColor(task.category)
                                     val categoryInk = parseCategoryInkColor(task.category)
-                                    Surface(
-                                        shape = CampusShapeTokens.small,
-                                        color = CampusDepth.editorialCardContainer(),
-                                        border = CampusDepth.hairlineBorder(),
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(CampusShapeTokens.small)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f))
                                             .campusPressable(
                                                 pressedScale = 0.985f,
                                                 haptic = CampusHaptic.LIGHT_CLICK,
                                                 role = Role.Button,
                                                 onClick = { onEditMemo(task) }
                                             )
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 10.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1152,13 +1171,12 @@ private fun WeekCalendarPage(
                                                 shape = CampusShapeTokens.extraSmall
                                             ) {
                                                 Text(
-                                                    text = MemoTimeEngine.formatCalendarSlotTime(task),
+                                                    text = MemoTimeEngine.formatCalendarSlotTime(task, dayMs),
                                                     style = ChronoTypography.eyebrowCode,
                                                     color = categoryInk,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
-                                        }
                                     }
                                 }
                             }
@@ -1219,24 +1237,20 @@ internal fun DayTimelineView(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("calendar_day_view"),
-        shape = MaterialTheme.shapes.large,
+        shape = CampusShapeTokens.largeIncreased,
         color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(),
+        shadowElevation = 0.dp,
         tonalElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // 1. All-Day Banner Section
             if (allDayTasks.isNotEmpty()) {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = CampusShapeTokens.medium,
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f),
-                    border = CampusDepth.hairlineBorder(
-                        highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1254,8 +1268,8 @@ internal fun DayTimelineView(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "ALL-DAY · ${allDayTasks.size}",
-                                style = ChronoTypography.eyebrowCode,
+                                text = "共 ${allDayTasks.size} 项",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -1315,18 +1329,11 @@ internal fun DayTimelineView(
 
                         // Right Tonal Time Block
                         Surface(
-                            shape = MaterialTheme.shapes.medium,
+                            shape = CampusShapeTokens.medium,
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = if (hasTasks) {
-                                CampusDepth.hairlineBorder(
-                                    highlightColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-                                )
-                            } else {
-                                CampusDepth.hairlineBorder()
-                            },
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(MaterialTheme.shapes.medium)
+                                .clip(CampusShapeTokens.medium)
                                 .clickable(role = Role.Button) {
                                     val cal = Calendar.getInstance().apply {
                                         timeInMillis = selectedDateMillis
@@ -1388,7 +1395,7 @@ internal fun DayTimelineView(
                                         slotTasks.forEach { task ->
                                             DayTimelineTaskRow(
                                                 task = task,
-                                                timeBadgeText = MemoTimeEngine.formatCalendarSlotTime(task),
+                                                timeBadgeText = MemoTimeEngine.formatCalendarSlotTime(task, selectedDateMillis),
                                                 onClick = { onEditMemo(task) }
                                             )
                                         }
@@ -1412,27 +1419,21 @@ private fun DayTimelineTaskRow(
     val categoryFill = parseCategoryColor(task.category)
     val categoryInk = parseCategoryInkColor(task.category)
 
-    Surface(
-        shape = CampusShapeTokens.small,
-        color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(CampusShapeTokens.small)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f))
             .campusPressable(
                 pressedScale = 0.985f,
                 haptic = CampusHaptic.LIGHT_CLICK,
                 role = Role.Button,
                 onClick = onClick
             )
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
@@ -1481,6 +1482,5 @@ private fun DayTimelineTaskRow(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
-        }
     }
 }

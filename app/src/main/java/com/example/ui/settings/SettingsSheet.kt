@@ -133,7 +133,7 @@ enum class ThemePreferenceMode(val id: String, val label: String, val subtitle: 
 
 enum class MemoSortOrder(val id: String, val label: String, val subtitle: String) {
     BY_DEADLINE("BY_DEADLINE", "按截止时间（近→远）", "临近 DDL 事项优先展示置顶"),
-    BY_PRIORITY("BY_PRIORITY", "按重要优先级（高→低）", "星标重要待办排在前方"),
+    BY_PRIORITY("BY_PRIORITY", "按优先级（紧急 → 普通）", "紧急与重要事项优先排在前方"),
     BY_CATEGORY("BY_CATEGORY", "按分类标签聚合", "按课程、复习、项目分类聚合归类");
 
     companion object {

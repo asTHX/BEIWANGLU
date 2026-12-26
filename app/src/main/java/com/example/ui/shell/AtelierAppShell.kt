@@ -94,6 +94,7 @@ import com.example.ui.components.ChronoBadge
 import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.pomodoro.PomodoroViewModel
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusMotion
 import com.example.ui.theme.CampusShapeTokens
@@ -191,7 +192,7 @@ fun AtelierEditorialHeader(
             label = "atelier_header_mode",
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .padding(horizontal = AtelierDimens.ScreenHorizontalPadding, vertical = 4.dp)
         ) { searching ->
             if (searching) {
                 Row(
@@ -199,7 +200,7 @@ fun AtelierEditorialHeader(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = AtelierDimens.TopBarMinHeight)
                 ) {
                     Surface(
                         shape = CampusShapeTokens.pill,
@@ -280,7 +281,7 @@ fun AtelierEditorialHeader(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
+                        .heightIn(min = AtelierDimens.TopBarMinHeight)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
@@ -354,17 +355,14 @@ fun AtelierEditorialHeader(
                     ) {
                         Surface(
                             shape = CampusShapeTokens.actionCluster,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                            border = BorderStroke(
-                                width = 0.75.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
-                            ),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             tonalElevation = 0.dp
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AtelierDimens.TopBarActionSpacing),
                                 modifier = Modifier
-                                    .padding(horizontal = 2.dp)
+                                    .padding(horizontal = 4.dp)
                                     .animateContentSize(CampusMotion.dockMorphSpring())
                             ) {
                                 AnimatedVisibility(
@@ -584,11 +582,6 @@ fun AtelierFloatingDockBar(
                         Surface(
                             shape = CircleShape,
                             color = pillContainerColor,
-                            border = if (isSelected) {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.20f))
-                            } else {
-                                null
-                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .widthIn(min = 48.dp)

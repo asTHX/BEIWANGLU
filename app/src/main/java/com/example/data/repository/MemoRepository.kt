@@ -164,6 +164,7 @@ class MemoRepository(
         showInCountdown: Boolean = true,
         priority: Long = 1L,
         focusedMinutes: Int = 0,
+        estimatedPomodoros: Int = 0,
         projectId: String = "",
         projectTitle: String = ""
     ): Result<String> = runCatching {
@@ -188,6 +189,7 @@ class MemoRepository(
                 showInCountdown = showInCountdown,
                 priority = priority,
                 focusedMinutes = focusedMinutes,
+                estimatedPomodoros = estimatedPomodoros,
                 projectId = projectId,
                 projectTitle = projectTitle
             )
@@ -208,6 +210,7 @@ class MemoRepository(
             "showInCountdown" to showInCountdown,
             "priority" to priority.coerceIn(0L, 3L),
             "focusedMinutes" to focusedMinutes.coerceAtLeast(0),
+            "estimatedPomodoros" to estimatedPomodoros.coerceIn(0, 12),
             "projectId" to projectId.trim().take(100),
             "projectTitle" to projectTitle.trim().take(120),
             "createdAt" to FieldValue.serverTimestamp(),
@@ -244,6 +247,7 @@ class MemoRepository(
             "isPinnedToNotification" to memo.isPinnedToNotification,
             "priority" to memo.priority.coerceIn(0L, 3L),
             "focusedMinutes" to memo.focusedMinutes.coerceAtLeast(0),
+            "estimatedPomodoros" to memo.estimatedPomodoros.coerceIn(0, 12),
             "projectId" to memo.projectId.trim().take(100),
             "projectTitle" to memo.projectTitle.trim().take(120),
             "updatedAt" to FieldValue.serverTimestamp()

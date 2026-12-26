@@ -1,14 +1,12 @@
 name: Build & Release Android APK
 
 on:
-  push:
-    branches:
-      - main
-      - master
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
+      release_version:
+        description: "发布版本号（必填，例如 2.5.2 或 v2.5.2，将创建独立版本 Release 并写入 APK 版本名）"
+        required: true
+        type: string
       build_type:
         description: "打包类型（默认 release：开启 R8 全量优化，真机最流畅；debug 仅用于调试）"
         required: false
@@ -17,8 +15,8 @@ on:
         options:
           - release
           - debug
-      release_tag:
-        description: "可选：自定义发布版本号（如 v2.5.0；留空则更新 latest 永久直链）"
+      release_notes:
+        description: "可选：本次版本更新说明（显示在 GitHub Release 正文）"
         required: false
         default: ""
         type: string
@@ -27,15 +25,42 @@ permissions:
   contents: write
 
 concurrency:
-  group: android-apk-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-apk-manual-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
-    name: 编译学途备忘录 APK 并生成下载链接
+    name: 手动编译学途备忘录 APK 并发布独立版本
     runs-on: ubuntu-latest
 
     steps:
+      - name: 校验并规范化版本号
+        id: version
+        env:
+          RAW_VERSION: ${{ github.event.inputs.release_version }}
+        run: |
+          CLEANED=$(echo "$RAW_VERSION" | tr -d '[:space:]')
+          if [ -z "$CLEANED" ]; then
+            echo "::error::发布版本号不能为空，请输入如 2.5.2 或 v2.5.2"
+            exit 1
+          fi
+
+          # 统一 tag 为 vX.Y.Z 格式，APK 内 versionName 为 X.Y.Z 格式
+          VERSION_NAME="${CLEANED#v}"
+          VERSION_NAME="${VERSION_NAME#V}"
+          if [ -z "$VERSION_NAME" ] || [ "$VERSION_NAME" = "latest" ]; then
+            echo "::error::请填写明确的版本号（例如 2.5.2 或 v2.5.2），不要使用 latest"
+            exit 1
+          fi
+
+          RELEASE_TAG="v${VERSION_NAME}"
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 10))
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "目标版本：tag=${RELEASE_TAG}, versionName=${VERSION_NAME}, versionCode=${VERSION_CODE}"
+
       - name: 拉取代码
         uses: actions/checkout@v4
 
@@ -98,7 +123,7 @@ jobs:
             fi
           fi
 
-          # 2. 决定构建模式（默认打开启 R8 优化的 Release 流畅包）
+          # 2. 决定构建模式（默认开启 R8 优化的 Release 流畅包）
           REQUESTED="${{ github.event.inputs.build_type || 'release' }}"
           if [ "$REQUESTED" = "debug" ]; then
             echo "mode=debug" >> "$GITHUB_OUTPUT"
@@ -113,9 +138,6 @@ jobs:
               echo "signing_source=custom_release_keystore" >> "$GITHUB_OUTPUT"
               echo "已启用仓库 Secrets 中的正式 Release 签名证书"
             else
-              # 将项目稳定的 debug.keystore 导出为 alias=upload 的 Release 签名证书，
-              # 这样无需额外配置 Secrets 也能编译出带 R8 优化、isDebuggable=false 的流畅 Release 包，
-              # 且与既有安装包保持同一签名指纹，支持手机直接覆盖升级！
               rm -f "${GITHUB_WORKSPACE}/my-upload-key.jks"
               keytool -importkeystore \
                 -srckeystore debug.keystore \
@@ -136,17 +158,27 @@ jobs:
             fi
           fi
 
-      - name: 编译 APK 安装包
+      - name: 编译指定版本 APK 安装包
         id: build
         run: |
           MODE="${{ steps.signing.outputs.mode }}"
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.version.outputs.version_code }}"
+          RELEASE_TAG="${{ steps.version.outputs.release_tag }}"
+
           if [ "$MODE" = "release" ]; then
-            echo "正在构建 Release 流畅优化包（R8 + isDebuggable=false）..."
-            ./gradlew :app:assembleRelease --no-daemon --stacktrace
+            echo "正在构建 Release 流畅优化包（v${VERSION_NAME} / code ${VERSION_CODE}）..."
+            ./gradlew :app:assembleRelease \
+              -PappVersionName="${VERSION_NAME}" \
+              -PappVersionCode="${VERSION_CODE}" \
+              --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           else
-            echo "正在构建 Debug 调试包..."
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            echo "正在构建 Debug 调试包（v${VERSION_NAME} / code ${VERSION_CODE}）..."
+            ./gradlew :app:assembleDebug \
+              -PappVersionName="${VERSION_NAME}" \
+              -PappVersionCode="${VERSION_CODE}" \
+              --no-daemon --stacktrace
             APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           fi
 
@@ -155,80 +187,78 @@ jobs:
             exit 1
           fi
 
-          # 决定 Release 标签名
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            RELEASE_TAG="${GITHUB_REF_NAME}"
-          elif [ -n "${{ github.event.inputs.release_tag }}" ]; then
-            RELEASE_TAG="${{ github.event.inputs.release_tag }}"
-          else
-            RELEASE_TAG="latest"
-          fi
-
           mkdir -p dist
-          VERSIONED_NAME="XueTuMemo-${RELEASE_TAG}-b${GITHUB_RUN_NUMBER}-${MODE}.apk"
-          LATEST_NAME="XueTuMemo-latest.apk"
+          APK_NAME="XueTuMemo-${RELEASE_TAG}-${MODE}.apk"
+          cp "$APK_SRC" "dist/${APK_NAME}"
 
-          cp "$APK_SRC" "dist/${VERSIONED_NAME}"
-          cp "$APK_SRC" "dist/${LATEST_NAME}"
-
-          APK_SIZE=$(du -h "dist/${VERSIONED_NAME}" | awk '{print $1}')
-          APK_SHA256=$(sha256sum "dist/${VERSIONED_NAME}" | awk '{print $1}')
+          APK_SIZE=$(du -h "dist/${APK_NAME}" | awk '{print $1}')
+          APK_SHA256=$(sha256sum "dist/${APK_NAME}" | awk '{print $1}')
 
           echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "versioned_name=${VERSIONED_NAME}" >> "$GITHUB_OUTPUT"
-          echo "latest_name=${LATEST_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_size=${APK_SIZE}" >> "$GITHUB_OUTPUT"
           echo "apk_sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
+
+      - name: 生成 Release 发布说明
+        id: notes
+        env:
+          USER_NOTES: ${{ github.event.inputs.release_notes }}
+        run: |
+          {
+            echo "### 学途备忘录 Android 安装包（${{ steps.version.outputs.release_tag }}）"
+            echo ""
+            if [ -n "$USER_NOTES" ]; then
+              echo "#### 更新说明"
+              echo "$USER_NOTES"
+              echo ""
+            fi
+            echo "- **版本号**：\`${{ steps.version.outputs.version_name }}\`（versionCode \`${{ steps.version.outputs.version_code }}\`）"
+            echo "- **构建类型**：\`${{ steps.build.outputs.mode }}\`"
+            echo "- **包体大小**：\`${{ steps.build.outputs.apk_size }}\`"
+            echo "- **提交记录**：\`${{ github.sha }}\`"
+            echo "- **SHA-256**：\`${{ steps.build.outputs.apk_sha256 }}\`"
+            echo ""
+            echo "#### 手机直接下载安装（无需登录 GitHub）"
+            echo "- **APK 直链**：https://github.com/${{ github.repository }}/releases/download/${{ steps.version.outputs.release_tag }}/${{ steps.build.outputs.apk_name }}"
+          } > dist/RELEASE_NOTES.md
 
       - name: 上传至 Actions Artifacts（保留 30 天备份）
         uses: actions/upload-artifact@v4
         with:
-          name: XueTuMemo-APK-${{ steps.build.outputs.release_tag }}-b${{ github.run_number }}
-          path: dist/${{ steps.build.outputs.versioned_name }}
+          name: XueTuMemo-${{ steps.version.outputs.release_tag }}-${{ steps.build.outputs.mode }}
+          path: dist/${{ steps.build.outputs.apk_name }}
           retention-days: 30
 
-      - name: 发布至 GitHub Releases（生成免登录可分享直链）
+      - name: 发布独立版本至 GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.build.outputs.release_tag }}
-          name: "学途备忘录 ${{ steps.build.outputs.release_tag }} (Build #${{ github.run_number }})"
+          tag_name: ${{ steps.version.outputs.release_tag }}
+          name: "学途备忘录 ${{ steps.version.outputs.release_tag }}"
           prerelease: false
           make_latest: "true"
-          body: |
-            ### 学途备忘录 Android 安装包（自动构建）
-
-            - **构建类型**：`${{ steps.build.outputs.mode }}`（R8 优化流畅版）
-            - **包体大小**：`${{ steps.build.outputs.apk_size }}`
-            - **提交记录**：`${{ github.sha }}`
-            - **SHA-256**：`${{ steps.build.outputs.apk_sha256 }}`
-
-            #### 手机直接下载安装（无需登录 GitHub）
-            - **最新直链**：https://github.com/${{ github.repository }}/releases/download/${{ steps.build.outputs.release_tag }}/${{ steps.build.outputs.latest_name }}
-            - **归档版本**：https://github.com/${{ github.repository }}/releases/download/${{ steps.build.outputs.release_tag }}/${{ steps.build.outputs.versioned_name }}
+          body_path: dist/RELEASE_NOTES.md
           files: |
-            dist/${{ steps.build.outputs.latest_name }}
-            dist/${{ steps.build.outputs.versioned_name }}
+            dist/${{ steps.build.outputs.apk_name }}
 
       - name: 在任务总结页输出可分享下载链接
         run: |
-          TAG="${{ steps.build.outputs.release_tag }}"
-          LATEST_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${{ steps.build.outputs.latest_name }}"
-          VERSIONED_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${{ steps.build.outputs.versioned_name }}"
+          TAG="${{ steps.version.outputs.release_tag }}"
+          APK_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/${{ steps.build.outputs.apk_name }}"
           RELEASE_PAGE="https://github.com/${{ github.repository }}/releases/tag/${TAG}"
 
           {
-            echo "## 🎉 学途备忘录 APK 构建成功"
+            echo "## 🎉 学途备忘录 ${TAG} 构建与发布成功"
             echo ""
             echo "| 项目 | 详情 |"
             echo "| --- | --- |"
+            echo "| 版本号 | \`${{ steps.version.outputs.version_name }}\` (versionCode \`${{ steps.version.outputs.version_code }}\`) |"
             echo "| 构建模式 | \`${{ steps.build.outputs.mode }}\` |"
             echo "| 发布标签 | \`${TAG}\` |"
+            echo "| 安装包文件 | \`${{ steps.build.outputs.apk_name }}\` |"
             echo "| 安装包大小 | \`${{ steps.build.outputs.apk_size }}\` |"
             echo "| SHA-256 | \`${{ steps.build.outputs.apk_sha256 }}\` |"
             echo ""
-            echo "### 📲 可直接分享的 APK 下载链接（仓库设为 Public 时无需登录即可下载）"
-            echo "- **直链下载（推荐分享）**：${LATEST_URL}"
-            echo "- **本次构建归档包**：${VERSIONED_URL}"
+            echo "### 📲 下载链接"
+            echo "- **APK 直链下载**：${APK_URL}"
             echo "- **GitHub Release 页面**：${RELEASE_PAGE}"
           } >> "$GITHUB_STEP_SUMMARY"

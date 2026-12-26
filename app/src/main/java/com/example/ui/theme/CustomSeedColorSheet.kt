@@ -168,11 +168,6 @@ fun CustomSeedColorBottomSheet(
                 // Header
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "CUSTOM SEED STUDIO",
-                        style = ChronoTypography.eyebrowCode,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
                         text = "自定义主色",
                         style = EmphasizedTypography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface

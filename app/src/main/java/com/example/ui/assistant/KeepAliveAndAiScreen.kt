@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.ContentPasteSearch
 import androidx.compose.material.icons.outlined.EventNote
+import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,9 +85,11 @@ import com.example.ui.components.ChronoBadge
 import com.example.ui.components.LiveBreathingDot
 import com.example.ui.components.atelierHorizonGlow
 import com.example.ui.components.campusPressable
+import com.example.ui.components.horizontalFadingEdge
 import com.example.ui.components.parseCategoryColor
 import com.example.ui.components.parseCategoryInkColor
 import com.example.ui.settings.CustomAiConfigSheet
+import com.example.ui.theme.AtelierDimens
 import com.example.ui.theme.CampusDepth
 import com.example.ui.theme.CampusShapeTokens
 import com.example.ui.theme.CampusSpacing
@@ -136,6 +140,9 @@ fun KeepAliveAndAiScreen(
     onOpenMemo: (MemoItem) -> Unit = {},
     onShowMessage: (String) -> Unit = {},
     onOpenAiAssistant: () -> Unit = {},
+    onOpenNoticeExtract: () -> Unit = {},
+    onOpenFocusAnalytics: () -> Unit = {},
+    todayFocusMinutes: Int = 0,
     openStageBreakdownTrigger: Int = 0,
     aiConfigRevision: Int = 0
 ) {
@@ -192,35 +199,11 @@ fun KeepAliveAndAiScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = CampusSpacing.lg + 2.dp, vertical = CampusSpacing.md)
-                .padding(bottom = 28.dp)
+                .padding(horizontal = AtelierDimens.ScreenHorizontalPadding, vertical = CampusSpacing.md)
+                .padding(bottom = 112.dp)
                 .testTag("keepalive_and_ai_screen"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Editorial Academic Stamp Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "效率工具箱",
-                        style = EmphasizedTypography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "高效学习与排期工坊",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                ChronoBadge(
-                    text = academicWeekBadge,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
             if (widthClass == WidthClass.Expanded) {
                 // Expanded Tablet Architectural Bento
@@ -266,11 +249,36 @@ fun KeepAliveAndAiScreen(
                         eyebrow = "标准流程",
                         icon = Icons.Outlined.Bookmarks,
                         title = "高频任务模板",
-                        subtitle = "复习、论文、实验一键展开排期",
+                        subtitle = "一键套用学业流程模板",
                         metricBadge = "$templateCount 套模板",
                         testTag = "toolbox_card_templates",
                         modifier = Modifier.weight(1f),
                         onClick = { activeModalName = ActiveToolboxModal.TASK_TEMPLATES.name }
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    ToolboxCompactModuleCard(
+                        eyebrow = "文本解析",
+                        icon = Icons.Outlined.ContentPasteSearch,
+                        title = "群通知智能提取",
+                        subtitle = "粘贴群通知一键解析 DDL 与地点",
+                        metricBadge = "离线可用",
+                        testTag = "toolbox_card_notice_extract",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenNoticeExtract
+                    )
+                    ToolboxCompactModuleCard(
+                        eyebrow = "时间账本",
+                        icon = Icons.Outlined.Insights,
+                        title = "专注复盘统计",
+                        subtitle = "热力图、时段分布与专注明细",
+                        metricBadge = if (todayFocusMinutes > 0) "今日 ${todayFocusMinutes}m" else "复盘图表",
+                        testTag = "toolbox_card_focus_analytics",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenFocusAnalytics
                     )
                 }
             } else {
@@ -315,11 +323,37 @@ fun KeepAliveAndAiScreen(
                         eyebrow = "标准流程",
                         icon = Icons.Outlined.Bookmarks,
                         title = "高频任务模板",
-                        subtitle = "阶段排期一键复用",
+                        subtitle = "一键套用学业流程模板",
                         metricBadge = "$templateCount 套",
                         testTag = "toolbox_card_templates",
                         modifier = Modifier.weight(1f),
                         onClick = { activeModalName = ActiveToolboxModal.TASK_TEMPLATES.name }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ToolboxCompactModuleCard(
+                        eyebrow = "文本解析",
+                        icon = Icons.Outlined.ContentPasteSearch,
+                        title = "群通知智能提取",
+                        subtitle = "一键提取 DDL 与地点",
+                        metricBadge = "离线可用",
+                        testTag = "toolbox_card_notice_extract",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenNoticeExtract
+                    )
+                    ToolboxCompactModuleCard(
+                        eyebrow = "时间账本",
+                        icon = Icons.Outlined.Insights,
+                        title = "专注复盘统计",
+                        subtitle = "热力图与专注分布",
+                        metricBadge = if (todayFocusMinutes > 0) "今日 ${todayFocusMinutes}m" else "复盘图表",
+                        testTag = "toolbox_card_focus_analytics",
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenFocusAnalytics
                     )
                 }
             }
@@ -417,20 +451,23 @@ private fun DdlWallSpotlightBentoCard(
     val isOverdue = remainingMs != null && remainingMs < 0L
     val isUrgent = remainingMs != null && remainingMs in 0L..(3L * dayMs)
 
+    val heroContainer = MaterialTheme.colorScheme.primaryContainer
+    val heroOnContainer = MaterialTheme.colorScheme.onPrimaryContainer
+    val heroMutedInk = heroOnContainer.copy(alpha = 0.78f)
     val accentColor = when {
+        isOverdue -> MaterialTheme.colorScheme.error
+        isUrgent -> ext.warning
+        else -> heroOnContainer
+    }
+    val badgeBg = when {
         isOverdue -> MaterialTheme.colorScheme.error
         isUrgent -> ext.warning
         else -> MaterialTheme.colorScheme.primary
     }
-    val badgeBg = when {
-        isOverdue -> MaterialTheme.colorScheme.errorContainer
-        isUrgent -> ext.warningContainer
-        else -> MaterialTheme.colorScheme.primaryContainer
-    }
     val badgeInk = when {
-        isOverdue -> MaterialTheme.colorScheme.onErrorContainer
-        isUrgent -> ext.onWarningContainer
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
+        isOverdue -> MaterialTheme.colorScheme.onError
+        isUrgent -> ext.onWarning
+        else -> MaterialTheme.colorScheme.onPrimary
     }
 
     val heroNumber = remember(remainingMs) {
@@ -452,20 +489,18 @@ private fun DdlWallSpotlightBentoCard(
     }
 
     Surface(
-        shape = CampusShapeTokens.large,
-        color = CampusDepth.editorialCardContainer(),
-        border = BorderStroke(
-            width = if (isOverdue || isUrgent) 1.25.dp else 1.dp,
-            color = if (isOverdue || isUrgent) {
-                accentColor.copy(alpha = 0.45f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
-            }
-        ),
-        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+        shape = CampusShapeTokens.extraLarge,
+        color = heroContainer,
+        contentColor = heroOnContainer,
+        border = if (isOverdue) {
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
+        } else {
+            null
+        },
+        shadowElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 154.dp)
-            .clip(CampusShapeTokens.large)
+            .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
                 pressedScale = 0.985f,
                 haptic = CampusHaptic.LIGHT_CLICK,
@@ -477,8 +512,7 @@ private fun DdlWallSpotlightBentoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .atelierHorizonGlow(intensity = if (isOverdue || isUrgent) 0.9f else 0.5f)
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(AtelierDimens.CardPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -488,11 +522,11 @@ private fun DdlWallSpotlightBentoCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(40.dp)
                             .clip(CampusShapeTokens.medium)
                             .background(badgeBg),
                         contentAlignment = Alignment.Center
@@ -508,12 +542,12 @@ private fun DdlWallSpotlightBentoCard(
                         Text(
                             text = "截止看板",
                             style = ChronoTypography.eyebrowCode,
-                            color = accentColor
+                            color = heroMutedInk
                         )
                         Text(
                             text = "DDL 倒数日墙",
-                            style = EmphasizedTypography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = heroOnContainer
                         )
                     }
                 }
@@ -523,7 +557,7 @@ private fun DdlWallSpotlightBentoCard(
                     containerColor = badgeBg,
                     contentColor = badgeInk,
                     showLiveDot = isOverdue || isUrgent,
-                    dotColor = accentColor
+                    dotColor = badgeInk
                 )
             }
 
@@ -538,13 +572,13 @@ private fun DdlWallSpotlightBentoCard(
                 ) {
                     Text(
                         text = if (topMemo != null) "最近截止焦点" else "当前暂无重点 DDL",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.bodySmall,
+                        color = heroMutedInk
                     )
                     Text(
-                        text = topMemo?.title ?: "打开倒数日墙检视全学期里程碑",
+                        text = topMemo?.title ?: "打开倒数日墙检视全学期阶段计划",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = heroOnContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -569,7 +603,7 @@ private fun DdlWallSpotlightBentoCard(
                         text = heroUnit,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = accentColor.copy(alpha = 0.85f),
+                        color = accentColor.copy(alpha = 0.88f),
                         modifier = Modifier.padding(bottom = 4.dp)
                     )
                 }
@@ -587,13 +621,17 @@ private fun StageBreakdownBentoCard(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = CampusShapeTokens.large,
-        color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(emphasis = hasPendingPlan),
-        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+        shape = CampusShapeTokens.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (hasPendingPlan) {
+            BorderStroke(1.25.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+        } else {
+            null
+        },
+        shadowElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 132.dp)
-            .clip(CampusShapeTokens.large)
+            .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
                 pressedScale = 0.985f,
                 haptic = CampusHaptic.LIGHT_CLICK,
@@ -605,7 +643,7 @@ private fun StageBreakdownBentoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(AtelierDimens.CardPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -633,13 +671,13 @@ private fun StageBreakdownBentoCard(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "里程碑拆解",
-                            style = ChronoTypography.eyebrowCode,
+                            text = "阶段拆解",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
                             text = "阶段任务拆解",
-                            style = EmphasizedTypography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -702,13 +740,12 @@ private fun AiLearningAssistantBentoCard(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = CampusShapeTokens.large,
-        color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+        shape = CampusShapeTokens.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 124.dp)
-            .clip(CampusShapeTokens.large)
+            .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
                 pressedScale = 0.985f,
                 haptic = CampusHaptic.LIGHT_CLICK,
@@ -720,7 +757,7 @@ private fun AiLearningAssistantBentoCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(AtelierDimens.CardPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
@@ -754,7 +791,7 @@ private fun AiLearningAssistantBentoCard(
                         )
                         Text(
                             text = "AI 学习助手",
-                            style = EmphasizedTypography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -812,13 +849,12 @@ private fun ToolboxCompactModuleCard(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = CampusShapeTokens.large,
-        color = CampusDepth.editorialCardContainer(),
-        border = CampusDepth.hairlineBorder(),
-        shadowElevation = CampusDepth.cardShadowElevation(isRaised = true),
+        shape = CampusShapeTokens.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shadowElevation = 0.dp,
         modifier = modifier
             .heightIn(min = 148.dp)
-            .clip(CampusShapeTokens.large)
+            .clip(CampusShapeTokens.extraLarge)
             .campusPressable(
                 pressedScale = 0.985f,
                 haptic = CampusHaptic.LIGHT_CLICK,
@@ -830,7 +866,7 @@ private fun ToolboxCompactModuleCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
+                .padding(AtelierDimens.CardPadding),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -863,7 +899,7 @@ private fun ToolboxCompactModuleCard(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = eyebrow,
                     style = ChronoTypography.eyebrowCode,
@@ -873,14 +909,14 @@ private fun ToolboxCompactModuleCard(
                 )
                 Text(
                     text = title,
-                    style = EmphasizedTypography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -972,7 +1008,7 @@ private fun StageBreakdownWorkbenchSheet(
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 28.dp)
                 .testTag("stage_breakdown_workbench_sheet"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1185,7 +1221,7 @@ private fun StageBreakdownWorkbenchSheet(
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.Remove, contentDescription = "减少1天", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.Remove, contentDescription = "减少 1 天", modifier = Modifier.size(16.dp))
                             }
                         }
 
@@ -1206,7 +1242,7 @@ private fun StageBreakdownWorkbenchSheet(
                                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.Add, contentDescription = "增加1天", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Filled.Add, contentDescription = "增加 1 天", modifier = Modifier.size(16.dp))
                             }
                         }
 
@@ -1214,11 +1250,14 @@ private fun StageBreakdownWorkbenchSheet(
 
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                            modifier = Modifier
+                                .horizontalFadingEdge()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(end = 16.dp)
                         ) {
                             listOf(7, 14, 30).forEach { presetDays ->
                                 ToolboxSelectPill(
-                                    label = "${presetDays}天",
+                                    label = "$presetDays 天",
                                     selected = totalDaysInput == presetDays,
                                     onClick = { totalDaysInput = presetDays }
                                 )
@@ -1325,7 +1364,9 @@ private fun StageBreakdownWorkbenchSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     orderedStyleTemplates.forEach { (template, displayLabel) ->
@@ -1676,7 +1717,7 @@ private fun StageBreakdownPreviewBottomSheet(
                 .fillMaxWidth()
                 .atelierImeNavigationPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AtelierDimens.SheetHorizontalPadding)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1738,7 +1779,9 @@ private fun StageBreakdownPreviewBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .horizontalFadingEdge()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(end = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         switchableTemplates.forEach { tpl ->
@@ -1783,7 +1826,9 @@ private fun StageBreakdownPreviewBottomSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                        .horizontalFadingEdge()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     availableCategoryNames.forEach { catName ->
@@ -1903,7 +1948,7 @@ private fun StageBreakdownPreviewBottomSheet(
                                         )
                                     }
                                     Text(
-                                        text = "$subDateLabel · $subWeekLabel（${sub.daysFromNow}天后）",
+                                        text = "$subDateLabel · $subWeekLabel（${sub.daysFromNow} 天后）",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Medium,
@@ -1917,11 +1962,11 @@ private fun StageBreakdownPreviewBottomSheet(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     DayAdjustPillButton(
-                                        label = "-1天",
+                                        label = "-1 天",
                                         onClick = { onAdjustSubtaskDays(index, -1) }
                                     )
                                     DayAdjustPillButton(
-                                        label = "+1天",
+                                        label = "+1 天",
                                         onClick = { onAdjustSubtaskDays(index, 1) }
                                     )
                                 }
@@ -1943,7 +1988,7 @@ private fun StageBreakdownPreviewBottomSheet(
                     modifier = Modifier.weight(1f)
                 )
                 AtelierPrimaryButton(
-                    text = if (selectedCount > 0) "一键导入 ($selectedCount)" else "请至少勾选 1 项",
+                    text = if (selectedCount > 0) "一键导入（$selectedCount）" else "请至少勾选 1 项",
                     icon = Icons.Filled.AlarmOn,
                     enabled = selectedCount > 0,
                     onClick = { onImport(editableProjectTitle) },
