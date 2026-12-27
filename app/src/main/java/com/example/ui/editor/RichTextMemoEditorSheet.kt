@@ -7,6 +7,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,15 +28,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -77,6 +88,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
@@ -88,6 +100,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontSynthesis
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -282,10 +295,24 @@ fun RichTextMemoEditorSheet(
         }
     }
 
-    var activeBold by remember { mutableStateOf(false) }
-    var activeItalic by remember { mutableStateOf(false) }
-    var activeUnderline by remember { mutableStateOf(false) }
-    var activeHighlight by remember { mutableStateOf(false) }
+    var isBodyFocused by remember { mutableStateOf(false) }
+    var pendingHighlightTyping by remember { mutableStateOf(false) }
+    val spansSnapshot = spans.toList()
+    val activeStyles = remember(isBodyFocused, textFieldValue, spansSnapshot, pendingHighlightTyping) {
+        if (!isBodyFocused) {
+            emptySet()
+        } else {
+            RichTextEditorHelper.resolveActiveStylesAtSelection(
+                value = textFieldValue,
+                spans = spansSnapshot,
+                pendingHighlight = pendingHighlightTyping
+            )
+        }
+    }
+    val activeBold = RichStyleType.BOLD in activeStyles
+    val activeItalic = RichStyleType.ITALIC in activeStyles
+    val activeUnderline = RichStyleType.UNDERLINE in activeStyles
+    val activeHighlight = RichStyleType.HIGHLIGHT in activeStyles
     var fullscreenImageIndex by remember { mutableStateOf<Int?>(null) }
 
     var selectedCategory by rememberSaveable(initialMemo?.id, defaultCategory) {
@@ -384,48 +411,68 @@ fun RichTextMemoEditorSheet(
     }
 
     fun toggleOrApplyStyle(styleType: RichStyleType) {
+        if (!isBodyFocused) return
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        val activeRange = if (textFieldValue.selection.min < textFieldValue.selection.max) {
-            textFieldValue.selection
-        } else if (lastNonEmptySelection != null &&
-            lastNonEmptySelection!!.min < lastNonEmptySelection!!.max &&
-            lastNonEmptySelection!!.max <= textFieldValue.text.length
-        ) {
-            lastNonEmptySelection
-        } else {
-            null
-        }
+        val currentSelection = textFieldValue.selection
+        val hasSelection = currentSelection.min < currentSelection.max
 
-        if (activeRange != null && activeRange.min < activeRange.max) {
-            val updated = RichTextEditorHelper.toggleStyleSpan(spans, activeRange.min, activeRange.max, styleType)
-            spans.clear()
-            spans.addAll(updated)
-            textFieldValue = textFieldValue.copy(selection = activeRange)
-            lastNonEmptySelection = activeRange
-        } else {
-            val wordOrCharRange = RichTextEditorHelper.findWordOrCharRangeAt(
-                text = textFieldValue.text,
-                pos = textFieldValue.selection.end
-            )
-            if (wordOrCharRange != null && wordOrCharRange.min < wordOrCharRange.max) {
+        if (styleType == RichStyleType.HIGHLIGHT) {
+            if (hasSelection) {
                 val updated = RichTextEditorHelper.toggleStyleSpan(
                     spans,
-                    wordOrCharRange.min,
-                    wordOrCharRange.max,
+                    currentSelection.min,
+                    currentSelection.max,
+                    RichStyleType.HIGHLIGHT
+                )
+                spans.clear()
+                spans.addAll(updated)
+                pendingHighlightTyping = false
+            } else {
+                pendingHighlightTyping = !pendingHighlightTyping
+            }
+            return
+        }
+
+        // Backward compatibility: if an older Room memo used RichStyleSpan on this exact selection
+        // without inline Markdown markers, allow toggling that legacy span off cleanly.
+        if (hasSelection) {
+            val hasLegacyCoveringSpan = spans.any {
+                it.type == styleType &&
+                    it.start <= currentSelection.min &&
+                    it.end >= currentSelection.max
+            }
+            if (hasLegacyCoveringSpan) {
+                val updated = RichTextEditorHelper.toggleStyleSpan(
+                    spans,
+                    currentSelection.min,
+                    currentSelection.max,
                     styleType
                 )
                 spans.clear()
                 spans.addAll(updated)
-                textFieldValue = textFieldValue.copy(selection = wordOrCharRange)
-                lastNonEmptySelection = wordOrCharRange
-            } else {
-                when (styleType) {
-                    RichStyleType.BOLD -> activeBold = !activeBold
-                    RichStyleType.ITALIC -> activeItalic = !activeItalic
-                    RichStyleType.UNDERLINE -> activeUnderline = !activeUnderline
-                    RichStyleType.HIGHLIGHT -> activeHighlight = !activeHighlight
-                }
+                return
             }
+        }
+
+        val oldText = textFieldValue.text
+        val nextValue = RichTextEditorHelper.toggleInlineMarkdownFormat(
+            value = textFieldValue,
+            styleType = styleType
+        )
+        val adjusted = RichTextEditorHelper.adjustSpansOnTextChange(
+            oldText = oldText,
+            newText = nextValue.text,
+            oldSpans = spans,
+            cursorPosition = nextValue.selection.end
+        )
+        spans.clear()
+        spans.addAll(adjusted)
+        textFieldValue = nextValue
+        savedBodyText = nextValue.text
+        lastNonEmptySelection = if (nextValue.selection.min != nextValue.selection.max) {
+            nextValue.selection
+        } else {
+            null
         }
     }
 
@@ -452,11 +499,13 @@ fun RichTextMemoEditorSheet(
 
     fun submitMemo() {
         val trimmedTitle = title.trim()
-        val firstBodyLine = textFieldValue.text
-            .lineSequence()
-            .map { it.trim() }
-            .firstOrNull { it.isNotEmpty() }
-            .orEmpty()
+        val firstBodyLine = com.example.data.model.RichTextMarkdownParser.stripPairedMarkers(
+            textFieldValue.text
+                .lineSequence()
+                .map { it.trim() }
+                .firstOrNull { it.isNotEmpty() }
+                .orEmpty()
+        ).trim()
         if (trimmedTitle.isEmpty() && firstBodyLine.isEmpty()) {
             titleErrorHint = "请输入备忘标题"
             android.widget.Toast.makeText(context, "请输入备忘标题", android.widget.Toast.LENGTH_SHORT).show()
@@ -786,6 +835,19 @@ fun RichTextMemoEditorSheet(
                             var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
                             val bodyBringIntoViewRequester = remember { BringIntoViewRequester() }
                             val editorImeScope = rememberCoroutineScope()
+                            val markerColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+                            val italicTintColor = lerp(
+                                MaterialTheme.colorScheme.onSurface,
+                                MaterialTheme.colorScheme.primary,
+                                0.28f
+                            )
+                            val richVisualTransformation = remember(spansSnapshot, markerColor, italicTintColor) {
+                                MemoRichTextVisualTransformation(
+                                    spans = spansSnapshot,
+                                    markerColor = markerColor,
+                                    italicColor = italicTintColor
+                                )
+                            }
                             BasicTextField(
                                 value = textFieldValue,
                                 onValueChange = { newValue ->
@@ -817,24 +879,40 @@ fun RichTextMemoEditorSheet(
                                         return@BasicTextField
                                     }
 
-                                    val adjusted = RichTextEditorHelper.adjustSpansOnTextChange(
+                                    var adjusted = RichTextEditorHelper.adjustSpansOnTextChange(
                                         oldText = oldText,
                                         newText = newText,
                                         oldSpans = spans,
                                         cursorPosition = newValue.selection.end
                                     )
+                                    val delta = newText.length - oldText.length
+                                    if (pendingHighlightTyping && delta > 0) {
+                                        val insertEnd = newValue.selection.end.coerceIn(0, newText.length)
+                                        val insertStart = (insertEnd - delta).coerceIn(0, insertEnd)
+                                        if (insertEnd > insertStart) {
+                                            adjusted = RichTextEditorHelper.toggleStyleSpan(
+                                                spans = adjusted,
+                                                selectionStart = insertStart,
+                                                selectionEnd = insertEnd,
+                                                type = RichStyleType.HIGHLIGHT
+                                            )
+                                        }
+                                    }
                                     spans.clear()
                                     spans.addAll(adjusted)
                                     textFieldValue = newValue
                                     savedBodyText = newValue.text
-                                    if (newValue.selection.min != newValue.selection.max) {
-                                        lastNonEmptySelection = newValue.selection
+                                    lastNonEmptySelection = if (newValue.selection.min != newValue.selection.max) {
+                                        newValue.selection
+                                    } else {
+                                        null
                                     }
                                 },
                                 onTextLayout = { textLayoutResult = it },
-                                visualTransformation = MemoRichTextVisualTransformation(spans),
+                                visualTransformation = richVisualTransformation,
                                 textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSynthesis = FontSynthesis.All
                                 ),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 decorationBox = { innerTextField ->
@@ -853,7 +931,10 @@ fun RichTextMemoEditorSheet(
                                     .fillMaxWidth()
                                     .bringIntoViewRequester(bodyBringIntoViewRequester)
                                     .onFocusEvent { focusState ->
-                                        if (focusState.isFocused) {
+                                        isBodyFocused = focusState.isFocused
+                                        if (!focusState.isFocused) {
+                                            pendingHighlightTyping = false
+                                        } else {
                                             editorImeScope.launch {
                                                 delay(180L)
                                                 bodyBringIntoViewRequester.bringIntoView()
@@ -1544,81 +1625,95 @@ fun RichTextMemoEditorSheet(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(96.dp))
+                    Spacer(modifier = Modifier.height(if (isBodyFocused) 32.dp else 48.dp))
                 }
 
-                // 3. Pinned Keyboard-Safe Formatting & Attachment Dock
-                EditorPinnedFormattingDock(
-                    activeBold = activeBold,
-                    activeItalic = activeItalic,
-                    activeUnderline = activeUnderline,
-                    activeHighlight = activeHighlight,
-                    onToggleBold = { toggleOrApplyStyle(RichStyleType.BOLD) },
-                    onToggleItalic = { toggleOrApplyStyle(RichStyleType.ITALIC) },
-                    onToggleUnderline = { toggleOrApplyStyle(RichStyleType.UNDERLINE) },
-                    onToggleHighlight = { toggleOrApplyStyle(RichStyleType.HIGHLIGHT) },
-                    onToggleChecklist = {
-                        val currentSel = if (textFieldValue.selection.min < textFieldValue.selection.max) {
-                            textFieldValue.selection
-                        } else if (lastNonEmptySelection != null &&
-                            lastNonEmptySelection!!.max <= textFieldValue.text.length
-                        ) {
-                            lastNonEmptySelection!!
-                        } else {
-                            TextRange(textFieldValue.selection.end, textFieldValue.selection.end)
-                        }
-                        val oldText = textFieldValue.text
-                        val (newText, newRange) = RichTextEditorHelper.toggleChecklistAtRange(
-                            text = oldText,
-                            start = currentSel.min,
-                            end = currentSel.max
-                        )
-                        val adjusted = RichTextEditorHelper.adjustSpansOnTextChange(
-                            oldText = oldText,
-                            newText = newText,
-                            oldSpans = spans,
-                            cursorPosition = newRange.end
-                        )
-                        spans.clear()
-                        spans.addAll(adjusted)
-                        textFieldValue = TextFieldValue(text = newText, selection = newRange)
-                        savedBodyText = newText
-                        lastNonEmptySelection = if (newRange.min != newRange.max) newRange else null
+                // 3. Focus-Reactive Keyboard-Safe Formatting & Attachment Dock
+                // Stays hidden in silent-read mode and when focus is on Title/Location;
+                // rises smoothly only when the body BasicTextField holds focus.
+                val reducedMotion = com.example.ui.theme.LocalReducedMotion.current
+                AnimatedVisibility(
+                    visible = isBodyFocused,
+                    enter = if (reducedMotion) {
+                        fadeIn(tween(0))
+                    } else {
+                        fadeIn(tween(180)) +
+                            slideInVertically(tween(200)) { it / 2 } +
+                            expandVertically(tween(200))
                     },
-                    onToggleBullet = {
-                        val currentSel = if (textFieldValue.selection.min < textFieldValue.selection.max) {
-                            textFieldValue.selection
-                        } else if (lastNonEmptySelection != null &&
-                            lastNonEmptySelection!!.max <= textFieldValue.text.length
-                        ) {
-                            lastNonEmptySelection!!
-                        } else {
-                            TextRange(textFieldValue.selection.end, textFieldValue.selection.end)
-                        }
-                        val oldText = textFieldValue.text
-                        val (newText, newRange) = RichTextEditorHelper.toggleBulletAtRange(
-                            text = oldText,
-                            start = currentSel.min,
-                            end = currentSel.max
-                        )
-                        val adjusted = RichTextEditorHelper.adjustSpansOnTextChange(
-                            oldText = oldText,
-                            newText = newText,
-                            oldSpans = spans,
-                            cursorPosition = newRange.end
-                        )
-                        spans.clear()
-                        spans.addAll(adjusted)
-                        textFieldValue = TextFieldValue(text = newText, selection = newRange)
-                        savedBodyText = newText
-                        lastNonEmptySelection = if (newRange.min != newRange.max) newRange else null
-                    },
-                    onInsertImage = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
+                    exit = if (reducedMotion) {
+                        fadeOut(tween(0))
+                    } else {
+                        fadeOut(tween(140)) +
+                            slideOutVertically(tween(160)) { it / 2 } +
+                            shrinkVertically(tween(160))
                     }
-                )
+                ) {
+                    EditorPinnedFormattingDock(
+                        activeBold = activeBold,
+                        activeItalic = activeItalic,
+                        activeUnderline = activeUnderline,
+                        activeHighlight = activeHighlight,
+                        onToggleBold = { toggleOrApplyStyle(RichStyleType.BOLD) },
+                        onToggleItalic = { toggleOrApplyStyle(RichStyleType.ITALIC) },
+                        onToggleUnderline = { toggleOrApplyStyle(RichStyleType.UNDERLINE) },
+                        onToggleHighlight = { toggleOrApplyStyle(RichStyleType.HIGHLIGHT) },
+                        onToggleChecklist = {
+                            val currentSel = textFieldValue.selection
+                            val oldText = textFieldValue.text
+                            val (newText, newRange) = RichTextEditorHelper.toggleChecklistAtRange(
+                                text = oldText,
+                                start = currentSel.min,
+                                end = currentSel.max
+                            )
+                            val adjusted = RichTextEditorHelper.adjustSpansOnTextChange(
+                                oldText = oldText,
+                                newText = newText,
+                                oldSpans = spans,
+                                cursorPosition = newRange.end
+                            )
+                            spans.clear()
+                            spans.addAll(adjusted)
+                            textFieldValue = TextFieldValue(text = newText, selection = newRange)
+                            savedBodyText = newText
+                            lastNonEmptySelection = if (newRange.min != newRange.max) newRange else null
+                        },
+                        onToggleBullet = {
+                            val currentSel = textFieldValue.selection
+                            val oldText = textFieldValue.text
+                            val (newText, newRange) = RichTextEditorHelper.toggleBulletAtRange(
+                                text = oldText,
+                                start = currentSel.min,
+                                end = currentSel.max
+                            )
+                            val adjusted = RichTextEditorHelper.adjustSpansOnTextChange(
+                                oldText = oldText,
+                                newText = newText,
+                                oldSpans = spans,
+                                cursorPosition = newRange.end
+                            )
+                            spans.clear()
+                            spans.addAll(adjusted)
+                            textFieldValue = TextFieldValue(text = newText, selection = newRange)
+                            savedBodyText = newText
+                            lastNonEmptySelection = if (newRange.min != newRange.max) newRange else null
+                        },
+                        onInsertImage = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    )
+                }
+
+                // Keep gesture navigation bar & IME safe clearance when formatting dock is collapsed
+                if (!isBodyFocused) {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    )
+                }
         }
     }
 

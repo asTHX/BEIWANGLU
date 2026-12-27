@@ -344,4 +344,133 @@ class R3ABatch5UpgradesTest {
         assertTrue(cleaned.contains("紧急优先级"))
         assertTrue(cleaned.contains("中优先级"))
     }
+
+    @Test
+    fun richTextMarkdownParser_handlesChineseBoldItalicUnderlineAndNesting() {
+        val text = "**高数重点** 与 *英语作文* 以及 ***必考公式*** 和 **<u>粗下划线</u>**，还有 3 * 5 = 15"
+        val parsed = com.example.data.model.RichTextMarkdownParser.parse(text)
+
+        assertTrue(parsed.styleSpans.any {
+            it.type == com.example.data.model.RichStyleType.BOLD &&
+                text.substring(it.start, it.end) == "高数重点"
+        })
+        assertTrue(parsed.styleSpans.any {
+            it.type == com.example.data.model.RichStyleType.ITALIC &&
+                text.substring(it.start, it.end) == "英语作文"
+        })
+        assertTrue(parsed.styleSpans.any {
+            it.type == com.example.data.model.RichStyleType.BOLD &&
+                text.substring(it.start, it.end) == "必考公式"
+        })
+        assertTrue(parsed.styleSpans.any {
+            it.type == com.example.data.model.RichStyleType.ITALIC &&
+                text.substring(it.start, it.end) == "必考公式"
+        })
+        assertTrue(parsed.styleSpans.any {
+            it.type == com.example.data.model.RichStyleType.UNDERLINE &&
+                text.substring(it.start, it.end) == "粗下划线"
+        })
+
+        // Verify FontSynthesis.All + ExtraBold + Italic on rendered AnnotatedString
+        val rendered = com.example.data.model.RichTextSerializer.toAnnotatedString(
+            text = text,
+            spans = emptyList(),
+            markerColor = androidx.compose.ui.graphics.Color.Gray,
+            italicColor = androidx.compose.ui.graphics.Color.Blue
+        )
+        assertTrue(rendered.spanStyles.any {
+            it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.ExtraBold &&
+                it.item.fontSynthesis == androidx.compose.ui.text.font.FontSynthesis.All
+        })
+        assertTrue(rendered.spanStyles.any {
+            it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic &&
+                it.item.fontSynthesis == androidx.compose.ui.text.font.FontSynthesis.All
+        })
+
+        // Verify preview strips paired markers without touching math `3 * 5 = 15`
+        val preview = com.example.data.model.RichTextSerializer.toPreviewAnnotatedString(text)
+        assertEquals("高数重点 与 英语作文 以及 必考公式 和 粗下划线，还有 3 * 5 = 15", preview.text)
+        assertFalse(preview.text.contains("**"))
+        assertFalse(preview.text.contains("<u>"))
+    }
+
+    @Test
+    fun richTextEditorHelper_toggleInlineMarkdown_wrapsUnwrapsAndInsertsCenteredCursor() {
+        // 1. Empty cursor -> insert paired markers with cursor dead-center & active state lit
+        val empty = androidx.compose.ui.text.input.TextFieldValue("", androidx.compose.ui.text.TextRange(0))
+        val afterBold = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            empty,
+            com.example.data.model.RichStyleType.BOLD
+        )
+        assertEquals("****", afterBold.text)
+        assertEquals(androidx.compose.ui.text.TextRange(2), afterBold.selection)
+        assertTrue(
+            com.example.data.model.RichStyleType.BOLD in
+                com.example.ui.editor.RichTextEditorHelper.resolveActiveStylesAtSelection(afterBold, emptyList())
+        )
+
+        // Stack Italic on empty Bold -> `***|***`
+        val afterBoldItalic = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            afterBold,
+            com.example.data.model.RichStyleType.ITALIC
+        )
+        assertEquals("******", afterBoldItalic.text)
+        assertEquals(androidx.compose.ui.text.TextRange(3), afterBoldItalic.selection)
+        val activeBoth = com.example.ui.editor.RichTextEditorHelper.resolveActiveStylesAtSelection(afterBoldItalic, emptyList())
+        assertTrue(com.example.data.model.RichStyleType.BOLD in activeBoth)
+        assertTrue(com.example.data.model.RichStyleType.ITALIC in activeBoth)
+
+        // Toggle Italic back off -> `**|**`
+        val backToBold = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            afterBoldItalic,
+            com.example.data.model.RichStyleType.ITALIC
+        )
+        assertEquals("****", backToBold.text)
+        assertEquals(androidx.compose.ui.text.TextRange(2), backToBold.selection)
+
+        // 2. Selected Chinese text -> wrap & unwrap cleanly preserving inner selection
+        val selected = androidx.compose.ui.text.input.TextFieldValue("重点章节", androidx.compose.ui.text.TextRange(0, 4))
+        val wrappedBold = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            selected,
+            com.example.data.model.RichStyleType.BOLD
+        )
+        assertEquals("**重点章节**", wrappedBold.text)
+        assertEquals(androidx.compose.ui.text.TextRange(2, 6), wrappedBold.selection)
+
+        val wrappedBoth = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            wrappedBold,
+            com.example.data.model.RichStyleType.ITALIC
+        )
+        assertEquals("***重点章节***", wrappedBoth.text)
+        assertEquals(androidx.compose.ui.text.TextRange(3, 7), wrappedBoth.selection)
+
+        val unwrappedBold = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            wrappedBoth,
+            com.example.data.model.RichStyleType.BOLD
+        )
+        assertEquals("*重点章节*", unwrappedBold.text)
+        assertEquals(androidx.compose.ui.text.TextRange(1, 5), unwrappedBold.selection)
+
+        val wrappedUnderline = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            selected,
+            com.example.data.model.RichStyleType.UNDERLINE
+        )
+        assertEquals("<u>重点章节</u>", wrappedUnderline.text)
+        assertEquals(androidx.compose.ui.text.TextRange(3, 7), wrappedUnderline.selection)
+        val unwrappedUnderline = com.example.ui.editor.RichTextEditorHelper.toggleInlineMarkdownFormat(
+            wrappedUnderline,
+            com.example.data.model.RichStyleType.UNDERLINE
+        )
+        assertEquals("重点章节", unwrappedUnderline.text)
+        assertEquals(androidx.compose.ui.text.TextRange(0, 4), unwrappedUnderline.selection)
+    }
+
+    @Test
+    fun parseMemoBodyPreviewLines_stripsInlineMarkdownMarkersFromChecklistItems() {
+        val raw = "☐ **提交实验报告** 与 *附件*\n☑ <u>核对实验数据</u>"
+        val parsed = parseMemoBodyPreviewLines(raw, maxLines = 3)
+        assertEquals(2, parsed?.size)
+        assertEquals("提交实验报告 与 附件", parsed?.get(0)?.text)
+        assertEquals("核对实验数据", parsed?.get(1)?.text)
+    }
 }

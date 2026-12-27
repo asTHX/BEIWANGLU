@@ -1,28 +1,40 @@
 package com.example.ui.editor
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import com.example.data.model.RichStyleSpan
 import com.example.data.model.RichStyleType
+import com.example.data.model.RichTextMarkdownParser
 import com.example.data.model.RichTextSerializer
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * VisualTransformation that renders rich text styling (Bold, Italic, Underline, Highlight)
- * directly inline in BasicTextField using OffsetMapping.Identity, avoiding duplicate preview boxes.
+ * from both persisted [RichStyleSpan]s and inline Markdown (`**bold**`, `*italic*`,
+ * `***bold+italic***`, `<u>underline</u>`) directly inside BasicTextField using
+ * [OffsetMapping.Identity] so cursor & Chinese IME composition never jump or crash.
+ *
+ * Declared as a data class over an immutable snapshot list so Compose always invalidates
+ * and re-runs [filter] whenever spans or theme colors change.
  */
-class MemoRichTextVisualTransformation(
-    private val spans: List<RichStyleSpan>
+data class MemoRichTextVisualTransformation(
+    private val spans: List<RichStyleSpan>,
+    private val markerColor: Color = Color(0x6B6B7280),
+    private val italicColor: Color? = null
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val annotated = RichTextSerializer.toAnnotatedString(
             text = text.text,
             spans = spans,
-            isStrikethroughOverall = false
+            isStrikethroughOverall = false,
+            markerColor = markerColor,
+            italicColor = italicColor
         )
         return TransformedText(annotated, OffsetMapping.Identity)
     }
@@ -350,5 +362,164 @@ object RichTextEditorHelper {
         }
 
         return result.sortedBy { it.start }
+    }
+
+    /**
+     * Toggles inline Markdown formatting (`**bold**`, `*italic*`, `<u>underline</u>`) cleanly
+     * around the current selection or inserts a paired delimiter with the cursor dead-center
+     * (`**|**`, `*|*`, `<u>|</u>`) when the selection is empty.
+     * Supports stacking (`***bold+italic***`, `**<u>bold+underline</u>**`) and symmetric unwrapping.
+     */
+    fun toggleInlineMarkdownFormat(
+        value: TextFieldValue,
+        styleType: RichStyleType
+    ): TextFieldValue {
+        val text = value.text
+        val start = value.selection.min.coerceIn(0, text.length)
+        val end = value.selection.max.coerceIn(0, text.length)
+        val before = text.substring(0, start)
+        val selected = text.substring(start, end)
+        val after = text.substring(end)
+
+        return when (styleType) {
+            RichStyleType.UNDERLINE -> {
+                if (selected.length >= 7 &&
+                    selected.startsWith("<u>", ignoreCase = true) &&
+                    selected.endsWith("</u>", ignoreCase = true)
+                ) {
+                    val inner = selected.substring(3, selected.length - 4)
+                    TextFieldValue(
+                        text = before + inner + after,
+                        selection = TextRange(start, start + inner.length)
+                    )
+                } else if (before.endsWith("<u>", ignoreCase = true) &&
+                    after.startsWith("</u>", ignoreCase = true)
+                ) {
+                    val newText = before.dropLast(3) + selected + after.drop(4)
+                    TextFieldValue(
+                        text = newText,
+                        selection = TextRange(start - 3, end - 3)
+                    )
+                } else {
+                    val newText = before + "<u>" + selected + "</u>" + after
+                    TextFieldValue(
+                        text = newText,
+                        selection = TextRange(start + 3, end + 3)
+                    )
+                }
+            }
+            RichStyleType.BOLD, RichStyleType.ITALIC -> {
+                val isBold = styleType == RichStyleType.BOLD
+                val tokenLen = if (isBold) 2 else 1
+                val token = if (isBold) "**" else "*"
+
+                // 1. If non-empty selection itself includes wrapping markers, unwrap cleanly
+                if (selected.isNotEmpty()) {
+                    val leadStars = countLeadingStars(selected)
+                    val trailStars = countTrailingStars(selected)
+                    val innerPaired = min(leadStars, trailStars)
+                    val hasInnerContent = leadStars + trailStars < selected.length
+                    val shouldUnwrapInside = if (isBold) {
+                        hasInnerContent && innerPaired >= 2
+                    } else {
+                        hasInnerContent && (innerPaired % 2 == 1)
+                    }
+                    if (shouldUnwrapInside) {
+                        val inner = selected.substring(tokenLen, selected.length - tokenLen)
+                        return TextFieldValue(
+                            text = before + inner + after,
+                            selection = TextRange(start, start + inner.length)
+                        )
+                    }
+                }
+
+                // 2. Check symmetric star counts immediately outside [start, end)
+                val leftStars = countTrailingStars(before)
+                val rightStars = countLeadingStars(after)
+                val pairedOutside = min(leftStars, rightStars)
+                val isWrappedOutside = if (isBold) {
+                    pairedOutside >= 2
+                } else {
+                    pairedOutside % 2 == 1
+                }
+
+                if (isWrappedOutside) {
+                    val newText = before.dropLast(tokenLen) + selected + after.drop(tokenLen)
+                    TextFieldValue(
+                        text = newText,
+                        selection = TextRange(start - tokenLen, end - tokenLen)
+                    )
+                } else {
+                    val newText = before + token + selected + token + after
+                    TextFieldValue(
+                        text = newText,
+                        selection = TextRange(start + tokenLen, end + tokenLen)
+                    )
+                }
+            }
+            RichStyleType.HIGHLIGHT -> value
+        }
+    }
+
+    /**
+     * Computes which rich styles are active at the current cursor/selection by inspecting
+     * both inline Markdown structure (including empty typing pairs `**|**`, `*|*`, `<u>|</u>`)
+     * and persisted [RichStyleSpan]s.
+     */
+    fun resolveActiveStylesAtSelection(
+        value: TextFieldValue,
+        spans: List<RichStyleSpan>,
+        pendingHighlight: Boolean = false
+    ): Set<RichStyleType> {
+        val result = mutableSetOf<RichStyleType>()
+        val text = value.text
+        val start = value.selection.min.coerceIn(0, text.length)
+        val end = value.selection.max.coerceIn(0, text.length)
+        val parsedSpans = RichTextMarkdownParser.parse(text).styleSpans
+        val combined = if (spans.isEmpty()) parsedSpans else parsedSpans + spans
+
+        if (start < end) {
+            for (type in RichStyleType.entries) {
+                if (combined.any { it.type == type && it.start <= start && it.end >= end }) {
+                    result.add(type)
+                }
+            }
+        } else {
+            val cursor = start
+            for (type in RichStyleType.entries) {
+                if (combined.any { it.type == type && cursor in it.start..it.end }) {
+                    result.add(type)
+                }
+            }
+        }
+
+        // Also inspect immediate surrounding delimiters (handles empty pairs `**|**`, `*|*`, `<u>|</u>`)
+        val before = text.substring(0, start)
+        val after = text.substring(end)
+        val pairedStars = min(countTrailingStars(before), countLeadingStars(after))
+        if (pairedStars >= 2) result.add(RichStyleType.BOLD)
+        if (pairedStars % 2 == 1) result.add(RichStyleType.ITALIC)
+        if (before.endsWith("<u>", ignoreCase = true) && after.startsWith("</u>", ignoreCase = true)) {
+            result.add(RichStyleType.UNDERLINE)
+        }
+        if (pendingHighlight) result.add(RichStyleType.HIGHLIGHT)
+
+        return result
+    }
+
+    private fun countLeadingStars(s: String): Int {
+        var c = 0
+        while (c < s.length && s[c] == '*') c++
+        return c
+    }
+
+    private fun countTrailingStars(s: String): Int {
+        var c = 0
+        var i = s.length - 1
+        while (i >= 0 && s[i] == '*') {
+            c++
+            i--
+        }
+        return c
     }
 }

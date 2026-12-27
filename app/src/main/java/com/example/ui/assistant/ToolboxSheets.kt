@@ -885,6 +885,7 @@ fun ProcrastinationBreakerSheet(
     uncompletedMemos: List<MemoItem>,
     currentTimeMillis: Long,
     onStartQuick25mFocus: (MemoItem?) -> Unit,
+    onOpenMemo: ((MemoItem) -> Unit)? = null,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1199,6 +1200,25 @@ fun ProcrastinationBreakerSheet(
                             .weight(1.45f)
                             .testTag("breaker_start_25m_btn")
                     )
+                }
+
+                if (onOpenMemo != null && drawnMemo != null) {
+                    TextButton(
+                        onClick = {
+                            val target = drawnMemo ?: return@TextButton
+                            onDismiss()
+                            onOpenMemo(target)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("breaker_edit_memo_link")
+                    ) {
+                        Text(
+                            text = "编辑此待办详情",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

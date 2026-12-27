@@ -617,9 +617,25 @@ internal fun EveningTriageSheet(
                                         }
                                     }
                                 } else {
+                                    val triageSpans = remember(memo.styleSpansJson) {
+                                        com.example.data.model.RichTextSerializer.deserializeSpans(memo.styleSpansJson)
+                                    }
+                                    val italicTint = androidx.compose.ui.graphics.lerp(
+                                        MaterialTheme.colorScheme.onSurfaceVariant,
+                                        MaterialTheme.colorScheme.primary,
+                                        0.25f
+                                    )
                                     Text(
-                                        text = memo.plainContent.trim(),
-                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                                        text = com.example.data.model.RichTextSerializer.toPreviewAnnotatedString(
+                                            text = memo.plainContent.trim(),
+                                            spans = triageSpans,
+                                            isStrikethroughOverall = false,
+                                            italicColor = italicTint
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            lineHeight = 20.sp,
+                                            fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All
+                                        ),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 3,
                                         overflow = TextOverflow.Ellipsis

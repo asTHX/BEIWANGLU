@@ -51,6 +51,7 @@ object DDLNotificationHelper {
     const val CHANNEL_WECHAT_POPUP_ID = "campus_ddl_heads_up_v4"
     private const val LEGACY_POPUP_CHANNEL_ID = "campus_wechat_message_popup_v3"
     const val EXTRA_BIND_MEMO_ID = "extra_bind_memo_id"
+    const val EXTRA_OPEN_MEMO_ID = "extra_open_memo_id"
     internal const val ONGOING_NOTIFICATION_ID = 1001
     private const val DIGEST_NOTIFICATION_ID = 1002
     private const val ONGOING_COMPLETE_REQ_CODE = 10011
@@ -216,6 +217,9 @@ object DDLNotificationHelper {
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (topMemo != null && topMemo.id.isNotBlank()) {
+                putExtra(EXTRA_OPEN_MEMO_ID, topMemo.id)
+            }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
@@ -358,6 +362,9 @@ object DDLNotificationHelper {
         val notificationId = memoId.hashCode()
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (memoId.isNotBlank()) {
+                putExtra(EXTRA_OPEN_MEMO_ID, memoId)
+            }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

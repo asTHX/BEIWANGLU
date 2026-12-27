@@ -377,6 +377,7 @@ fun KeepAliveAndAiScreen(
                 uncompletedMemos = uncompletedMemos,
                 currentTimeMillis = currentTimeMillis,
                 onStartQuick25mFocus = onStartQuick25mFocus,
+                onOpenMemo = onOpenMemo,
                 onShowMessage = onShowMessage,
                 onDismiss = { activeModalName = ActiveToolboxModal.NONE.name }
             )

@@ -235,6 +235,7 @@ class MainActivity : ComponentActivity() {
     private val openPomodoroTabTrigger = mutableIntStateOf(0)
     private val openWidgetQuickAddTrigger = mutableIntStateOf(0)
     private val pendingFocusMemoId = mutableStateOf<String?>(null)
+    private val pendingOpenMemoId = mutableStateOf<String?>(null)
     private val pendingExternalCapture = mutableStateOf<ExternalCapturePayload?>(null)
     @Volatile
     private var immersiveFullscreenEnabled: Boolean = false
@@ -292,6 +293,12 @@ class MainActivity : ComponentActivity() {
         val focusMemoId = intent.getStringExtra(DDLNotificationHelper.EXTRA_BIND_MEMO_ID)
         if (!focusMemoId.isNullOrBlank()) {
             pendingFocusMemoId.value = focusMemoId
+            intent.removeExtra(DDLNotificationHelper.EXTRA_BIND_MEMO_ID)
+        }
+        val openMemoId = intent.getStringExtra(DDLNotificationHelper.EXTRA_OPEN_MEMO_ID)
+        if (!openMemoId.isNullOrBlank()) {
+            pendingOpenMemoId.value = openMemoId
+            intent.removeExtra(DDLNotificationHelper.EXTRA_OPEN_MEMO_ID)
         }
         if (intent.getBooleanExtra(DDLAppWidgetProvider.EXTRA_WIDGET_QUICK_ADD, false)) {
             openWidgetQuickAddTrigger.intValue += 1
@@ -342,6 +349,12 @@ class MainActivity : ComponentActivity() {
         val initialFocusMemoId = intent?.getStringExtra(DDLNotificationHelper.EXTRA_BIND_MEMO_ID)
         if (!initialFocusMemoId.isNullOrBlank()) {
             pendingFocusMemoId.value = initialFocusMemoId
+            intent?.removeExtra(DDLNotificationHelper.EXTRA_BIND_MEMO_ID)
+        }
+        val initialOpenMemoId = intent?.getStringExtra(DDLNotificationHelper.EXTRA_OPEN_MEMO_ID)
+        if (!initialOpenMemoId.isNullOrBlank()) {
+            pendingOpenMemoId.value = initialOpenMemoId
+            intent?.removeExtra(DDLNotificationHelper.EXTRA_OPEN_MEMO_ID)
         }
         handleIncomingCaptureIntent(intent)
 
@@ -393,6 +406,8 @@ class MainActivity : ComponentActivity() {
                         openPomodoroTabTrigger = openPomodoroTabTrigger.intValue,
                         pendingFocusMemoId = pendingFocusMemoId.value,
                         onConsumePendingFocusMemo = { pendingFocusMemoId.value = null },
+                        pendingOpenMemoId = pendingOpenMemoId.value,
+                        onConsumePendingOpenMemo = { pendingOpenMemoId.value = null },
                         pendingExternalCapture = pendingExternalCapture.value,
                         onConsumeExternalCapture = { shouldReturnToCaller ->
                             pendingExternalCapture.value = null
@@ -442,6 +457,8 @@ fun AppRoot(
     openPomodoroTabTrigger: Int = 0,
     pendingFocusMemoId: String? = null,
     onConsumePendingFocusMemo: () -> Unit = {},
+    pendingOpenMemoId: String? = null,
+    onConsumePendingOpenMemo: () -> Unit = {},
     pendingExternalCapture: ExternalCapturePayload? = null,
     onConsumeExternalCapture: (shouldReturnToCaller: Boolean) -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
@@ -521,6 +538,8 @@ fun AppRoot(
         openPomodoroTabTrigger = openPomodoroTabTrigger,
         pendingFocusMemoId = pendingFocusMemoId,
         onConsumePendingFocusMemo = onConsumePendingFocusMemo,
+        pendingOpenMemoId = pendingOpenMemoId,
+        onConsumePendingOpenMemo = onConsumePendingOpenMemo,
         pendingExternalCapture = pendingExternalCapture,
         onConsumeExternalCapture = onConsumeExternalCapture,
         onUpdateAppPreferences = onUpdateAppPreferences,
@@ -565,6 +584,8 @@ fun AuthenticatedCampusDDLApp(
     openPomodoroTabTrigger: Int = 0,
     pendingFocusMemoId: String? = null,
     onConsumePendingFocusMemo: () -> Unit = {},
+    pendingOpenMemoId: String? = null,
+    onConsumePendingOpenMemo: () -> Unit = {},
     pendingExternalCapture: ExternalCapturePayload? = null,
     onConsumeExternalCapture: (shouldReturnToCaller: Boolean) -> Unit = {},
     onUpdateAppPreferences: (AppPreferencesState) -> Unit = {},
@@ -794,6 +815,20 @@ fun AuthenticatedCampusDDLApp(
         }
         navigateToTab(MainNavTab.POMODORO)
         onConsumePendingFocusMemo()
+    }
+    LaunchedEffect(pendingOpenMemoId, memosState) {
+        val targetId = pendingOpenMemoId ?: return@LaunchedEffect
+        val loaded = memosState as? UiState.Success ?: return@LaunchedEffect
+        val matched = loaded.data.firstOrNull { it.id == targetId }
+        navigateToTab(MainNavTab.HOME)
+        if (matched != null) {
+            editingMemoId = matched.id
+            editorDefaultDeadline = matched.deadlineMillis
+            editorUseExactSlotTime = false
+            openEditorWithNlp = false
+            isEditorOpen = true
+        }
+        onConsumePendingOpenMemo()
     }
     val editingMemo = remember(allMemos, editingMemoId) {
         editingMemoId?.let { id -> allMemos.firstOrNull { it.id == id } }

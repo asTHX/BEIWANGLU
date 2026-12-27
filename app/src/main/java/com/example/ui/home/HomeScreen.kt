@@ -1752,30 +1752,38 @@ internal fun parseMemoBodyPreviewLines(
                 mdMatch != null -> {
                     val mark = mdMatch.groupValues[1]
                     val checked = mark.equals("x", ignoreCase = true)
-                    val cleaned = mdMatch.groupValues[2]
-                        .replace(INLINE_CHECKLIST_MARKERS_REGEX, "")
-                        .trim()
+                    val cleaned = com.example.data.model.RichTextMarkdownParser.stripPairedMarkers(
+                        mdMatch.groupValues[2]
+                            .replace(INLINE_CHECKLIST_MARKERS_REGEX, "")
+                            .trim()
+                    )
                     MemoPreviewLine(isChecklist = true, isChecked = checked, text = cleaned)
                 }
                 rawLine.startsWith("☑") -> {
-                    val cleaned = rawLine.removePrefix("☑")
-                        .replace("☐", "")
-                        .replace("☑", "")
-                        .trimStart()
+                    val cleaned = com.example.data.model.RichTextMarkdownParser.stripPairedMarkers(
+                        rawLine.removePrefix("☑")
+                            .replace("☐", "")
+                            .replace("☑", "")
+                            .trimStart()
+                    )
                     MemoPreviewLine(isChecklist = true, isChecked = true, text = cleaned)
                 }
                 rawLine.startsWith("☐") -> {
-                    val cleaned = rawLine.removePrefix("☐")
-                        .replace("☐", "")
-                        .replace("☑", "")
-                        .trimStart()
+                    val cleaned = com.example.data.model.RichTextMarkdownParser.stripPairedMarkers(
+                        rawLine.removePrefix("☐")
+                            .replace("☐", "")
+                            .replace("☑", "")
+                            .trimStart()
+                    )
                     MemoPreviewLine(isChecklist = true, isChecked = false, text = cleaned)
                 }
                 else -> {
-                    val cleaned = rawLine
-                        .replace("☐", "")
-                        .replace("☑", "")
-                        .trim()
+                    val cleaned = com.example.data.model.RichTextMarkdownParser.stripPairedMarkers(
+                        rawLine
+                            .replace("☐", "")
+                            .replace("☑", "")
+                            .trim()
+                    )
                     MemoPreviewLine(isChecklist = false, isChecked = false, text = cleaned)
                 }
             }
@@ -1794,13 +1802,21 @@ private fun MemoBodyPreview(
         parseMemoBodyPreviewLines(plainContent, maxPreviewLines)
     }
     if (parsedLines == null) {
+        val italicTint = androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            MaterialTheme.colorScheme.primary,
+            0.25f
+        )
         Text(
-            text = RichTextSerializer.toAnnotatedString(
+            text = RichTextSerializer.toPreviewAnnotatedString(
                 text = plainContent,
                 spans = spans,
-                isStrikethroughOverall = isCompleted
+                isStrikethroughOverall = isCompleted,
+                italicColor = italicTint
             ),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSynthesis = androidx.compose.ui.text.font.FontSynthesis.All
+            ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = maxPreviewLines,
             overflow = TextOverflow.Ellipsis
