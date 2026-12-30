@@ -848,7 +848,7 @@ object MemoTimeEngine {
                 endMs <= 0L || endMs <= nowMillis + 7 * DAY_MS
             }).distinctBy { it.id }
             pinned.isNotEmpty() -> pinned
-            else -> active.filter { effectiveDeadlineMillis(it) > 0L }
+            else -> emptyList()
         }
 
         return candidatePool.sortedWith(
@@ -1063,15 +1063,27 @@ object MemoTimeEngine {
         val topMemo = focusedMemos.firstOrNull()
 
         if (topMemo == null) {
-            return OngoingNotificationContent(
-                topMemo = null,
-                totalPendingCount = totalPendingCount,
-                focusedCount = 0,
-                titleText = "此刻清净，暂无待办",
-                subtitleText = "点击进入学途备忘录记录新日程",
-                inboxLines = emptyList(),
-                summaryText = null
-            )
+            return if (totalPendingCount > 0) {
+                OngoingNotificationContent(
+                    topMemo = null,
+                    totalPendingCount = totalPendingCount,
+                    focusedCount = 0,
+                    titleText = "近期暂无紧急待办",
+                    subtitleText = "共有 $totalPendingCount 项远期待办",
+                    inboxLines = emptyList(),
+                    summaryText = null
+                )
+            } else {
+                OngoingNotificationContent(
+                    topMemo = null,
+                    totalPendingCount = 0,
+                    focusedCount = 0,
+                    titleText = "此刻清净，暂无待办",
+                    subtitleText = "点击进入学途备忘录记录新日程",
+                    inboxLines = emptyList(),
+                    summaryText = null
+                )
+            }
         }
 
         val topSchedule = formatOngoingTopInboxLine(topMemo, nowMillis)

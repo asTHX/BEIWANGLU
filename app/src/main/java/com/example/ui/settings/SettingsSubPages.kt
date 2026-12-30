@@ -695,7 +695,7 @@ internal fun SettingsRemindersPage(
                 MinimalSettingSwitchRow(
                     icon = Icons.Outlined.Notifications,
                     title = "通知栏常驻待办看板",
-                    subtitle = "在系统通知栏常驻展示关键 DDL",
+                    subtitle = "在系统通知栏常驻展示关键 DDL，跨天自动静默刷新并支持防误滑恢复",
                     checked = preferences.enableOngoingNotification,
                     onCheckedChange = onToggleOngoingNotification,
                     testTag = "settings_ongoing_notification_switch"

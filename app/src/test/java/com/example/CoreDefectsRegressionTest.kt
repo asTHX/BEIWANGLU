@@ -241,4 +241,115 @@ class CoreDefectsRegressionTest {
         assertFalse(defaults.hasCompletedPermissionGuide)
         assertTrue(defaults.copy(hasCompletedPermissionGuide = true).hasCompletedPermissionGuide)
     }
+
+    @Test
+    fun ongoingNotification_distantOnlyTasksKeepQuietSummaryInsteadOfEmptyCancel() {
+        val now = localTimeMillis(2026, 12, 24, 22, 0)
+        val distant = MemoItem(
+            id = "dist1",
+            title = "下月论文中期答辩",
+            deadlineMillis = localTimeMillis(2027, 1, 15, 18, 0),
+            isCompleted = false
+        )
+        val undated = MemoItem(
+            id = "undated1",
+            title = "整理阅读书单",
+            deadlineMillis = 0L,
+            isCompleted = false
+        )
+        val done = MemoItem(
+            id = "done1",
+            title = "已完成任务",
+            deadlineMillis = now,
+            isCompleted = true
+        )
+
+        val distantOnlyContent = MemoTimeEngine.buildOngoingNotificationContent(
+            memos = listOf(distant, undated, done),
+            nowMillis = now
+        )
+        assertEquals(null, distantOnlyContent.topMemo)
+        assertEquals(2, distantOnlyContent.totalPendingCount)
+        assertEquals(0, distantOnlyContent.focusedCount)
+        assertEquals("近期暂无紧急待办", distantOnlyContent.titleText)
+        assertEquals("共有 2 项远期待办", distantOnlyContent.subtitleText)
+
+        val zeroPendingContent = MemoTimeEngine.buildOngoingNotificationContent(
+            memos = listOf(done),
+            nowMillis = now
+        )
+        assertEquals(null, zeroPendingContent.topMemo)
+        assertEquals(0, zeroPendingContent.totalPendingCount)
+    }
+
+    @Test
+    fun ongoingDismissRecoveryThrottle_limitsToThreeRecoveriesPerTenMinutes() {
+        val t0 = 1_800_000_000_000L
+        val (allow1, list1) = com.example.system.OngoingDismissRecoveryThrottle.evaluate(emptyList(), t0)
+        assertTrue(allow1)
+        assertEquals(1, list1.size)
+
+        val (allow2, list2) = com.example.system.OngoingDismissRecoveryThrottle.evaluate(list1, t0 + 60_000L)
+        assertTrue(allow2)
+        assertEquals(2, list2.size)
+
+        val (allow3, list3) = com.example.system.OngoingDismissRecoveryThrottle.evaluate(list2, t0 + 2 * 60_000L)
+        assertTrue(allow3)
+        assertEquals(3, list3.size)
+
+        // 4th dismiss within 10 minutes must be throttled
+        val (allow4, list4) = com.example.system.OngoingDismissRecoveryThrottle.evaluate(list3, t0 + 3 * 60_000L)
+        assertFalse(allow4)
+        assertEquals(3, list4.size)
+
+        // After t0 expires (> 10 minutes later), recovery is allowed again
+        val (allowAfterWindow, list5) = com.example.system.OngoingDismissRecoveryThrottle.evaluate(
+            list4,
+            t0 + 10 * 60_000L + 1_000L
+        )
+        assertTrue(allowAfterWindow)
+        assertEquals(3, list5.size)
+    }
+
+    @Test
+    fun dailyPulse_withOngoingSlots_schedulesMidnightAndDaytimeAnchors() {
+        val slots = com.example.system.MemoAlarmScheduler.ONGOING_REFRESH_PULSE_SLOTS
+
+        val lateNight = localTimeMillis(2026, 12, 24, 23, 55)
+        val afterLateNight = com.example.system.MemoAlarmScheduler.computeNextDailyPulseMillis(
+            nowMillis = lateNight,
+            extraSlots = slots
+        )
+        val cal1 = java.util.Calendar.getInstance().apply { timeInMillis = afterLateNight }
+        assertEquals(25, cal1.get(java.util.Calendar.DAY_OF_MONTH))
+        assertEquals(0, cal1.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(2, cal1.get(java.util.Calendar.MINUTE))
+
+        val afterMidnight = localTimeMillis(2026, 12, 25, 0, 5)
+        val morningAnchor = com.example.system.MemoAlarmScheduler.computeNextDailyPulseMillis(
+            nowMillis = afterMidnight,
+            extraSlots = slots
+        )
+        val cal2 = java.util.Calendar.getInstance().apply { timeInMillis = morningAnchor }
+        assertEquals(7, cal2.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(5, cal2.get(java.util.Calendar.MINUTE))
+
+        val midMorning = localTimeMillis(2026, 12, 25, 8, 0)
+        val noonAnchor = com.example.system.MemoAlarmScheduler.computeNextDailyPulseMillis(
+            nowMillis = midMorning,
+            extraSlots = slots
+        )
+        val cal3 = java.util.Calendar.getInstance().apply { timeInMillis = noonAnchor }
+        assertEquals(12, cal3.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(30, cal3.get(java.util.Calendar.MINUTE))
+
+        val afternoon = localTimeMillis(2026, 12, 25, 13, 0)
+        val eveningAnchor = com.example.system.MemoAlarmScheduler.computeNextDailyPulseMillis(
+            nowMillis = afternoon,
+            extraSlots = slots
+        )
+        val cal4 = java.util.Calendar.getInstance().apply { timeInMillis = eveningAnchor }
+        assertEquals(18, cal4.get(java.util.Calendar.HOUR_OF_DAY))
+        assertEquals(30, cal4.get(java.util.Calendar.MINUTE))
+    }
 }

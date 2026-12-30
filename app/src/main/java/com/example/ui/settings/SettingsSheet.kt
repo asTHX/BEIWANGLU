@@ -890,13 +890,21 @@ fun SettingsMenuSheet(
                                     val updated = preferences.copy(enableOngoingNotification = enabled)
                                     onUpdatePreferences(updated)
                                     if (enabled) {
+                                        com.example.system.OngoingDismissRecoveryThrottle.clear(context)
+                                        DDLReminderGuardianWorker.ensurePeriodicGuardianScheduled(context)
+                                        MemoAlarmScheduler.scheduleNextDailyPulse(context)
                                         DDLNotificationHelper.updateOngoingDDLNotification(
                                             context = context,
                                             memos = allMemos,
                                             forceShow = false
                                         )
                                     } else {
-                                        DDLNotificationHelper.cancelNotification(context, 1001)
+                                        DDLReminderGuardianWorker.cancelOngoingRecoveryWork(context)
+                                        DDLNotificationHelper.cancelNotification(
+                                            context,
+                                            DDLNotificationHelper.ONGOING_NOTIFICATION_ID
+                                        )
+                                        MemoAlarmScheduler.scheduleNextDailyPulse(context)
                                     }
                                 }
                             )

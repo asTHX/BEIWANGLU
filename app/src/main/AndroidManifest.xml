@@ -66,6 +66,7 @@
                 <action android:name="com.aistudio.campusddl.ACTION_MARK_COMPLETE" />
                 <action android:name="com.aistudio.campusddl.ACTION_SNOOZE_30M" />
                 <action android:name="com.aistudio.campusddl.ACTION_SNOOZE_10M" />
+                <action android:name="com.aistudio.campusddl.ACTION_ONGOING_NOTIFICATION_DISMISSED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.USER_UNLOCKED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

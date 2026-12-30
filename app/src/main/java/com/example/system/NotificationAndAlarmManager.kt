@@ -56,6 +56,7 @@ object DDLNotificationHelper {
     private const val DIGEST_NOTIFICATION_ID = 1002
     private const val ONGOING_COMPLETE_REQ_CODE = 10011
     private const val ONGOING_FOCUS_REQ_CODE = 10012
+    private const val ONGOING_DELETE_REQ_CODE = 10013
     const val BRAND_NOTIFICATION_COLOR: Int = 0xFFE59A00.toInt()
 
     @Volatile
@@ -183,10 +184,13 @@ object DDLNotificationHelper {
         if (!hasNotificationPermission(context)) return
 
         val manager = NotificationManagerCompat.from(context)
-        val ongoingEnabled = context.getSharedPreferences("campus_ddl_theme_prefs", Context.MODE_PRIVATE)
-            .getBoolean("pref_enable_ongoing_notification", true)
+        val ongoingEnabled = context.getSharedPreferences(
+            ReminderSchedulePolicy.THEME_PREFS_NAME,
+            Context.MODE_PRIVATE
+        ).getBoolean("pref_enable_ongoing_notification", true)
         if (!ongoingEnabled && !forceShow) {
             manager.cancel(ONGOING_NOTIFICATION_ID)
+            DDLReminderGuardianWorker.cancelOngoingRecoveryWork(context)
             return
         }
 
@@ -194,7 +198,7 @@ object DDLNotificationHelper {
         val ongoingContent = MemoTimeEngine.buildOngoingNotificationContent(memos, now)
         val topMemo = ongoingContent.topMemo
 
-        if (topMemo == null && !forceShow) {
+        if (topMemo == null && ongoingContent.totalPendingCount == 0 && !forceShow) {
             manager.cancel(ONGOING_NOTIFICATION_ID)
             return
         }
@@ -239,9 +243,23 @@ object DDLNotificationHelper {
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setDefaults(0)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(pendingIntent)
+
+        if (ongoingEnabled) {
+            val deleteIntent = Intent(context, MemoAlarmReceiver::class.java).apply {
+                action = MemoAlarmScheduler.ACTION_ONGOING_NOTIFICATION_DISMISSED
+            }
+            val deletePendingIntent = PendingIntent.getBroadcast(
+                context,
+                ONGOING_DELETE_REQ_CODE,
+                deleteIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.setDeleteIntent(deletePendingIntent)
+        }
 
         if (inboxStyle != null) {
             builder.setStyle(inboxStyle)
@@ -595,6 +613,13 @@ object MemoAlarmScheduler {
     const val ACTION_MARK_COMPLETE = "com.aistudio.campusddl.ACTION_MARK_COMPLETE"
     const val ACTION_SNOOZE_30M = "com.aistudio.campusddl.ACTION_SNOOZE_30M"
     const val ACTION_SNOOZE_10M = "com.aistudio.campusddl.ACTION_SNOOZE_10M"
+    const val ACTION_ONGOING_NOTIFICATION_DISMISSED = "com.aistudio.campusddl.ACTION_ONGOING_NOTIFICATION_DISMISSED"
+    val ONGOING_REFRESH_PULSE_SLOTS: List<Pair<Int, Int>> = listOf(
+        0 to 2,
+        7 to 5,
+        12 to 30,
+        18 to 30
+    )
     private const val DAILY_PULSE_REQUEST_CODE = 77001
     private const val MAX_CONTINUOUS_STAGES = 16
     const val SNOOZE_STAGE_INDEX = 99
@@ -689,10 +714,13 @@ object MemoAlarmScheduler {
             val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val prefs = appCtx.getSharedPreferences(ReminderSchedulePolicy.THEME_PREFS_NAME, Context.MODE_PRIVATE)
             val appPrefs = com.example.ui.settings.AppPreferencesState.load(prefs)
-            val extraSlots = if (appPrefs.dndEnabled) {
-                listOf(appPrefs.dndEndHour to appPrefs.dndEndMinute)
-            } else {
-                emptyList()
+            val extraSlots = buildList {
+                if (appPrefs.dndEnabled) {
+                    add(appPrefs.dndEndHour to appPrefs.dndEndMinute)
+                }
+                if (appPrefs.enableOngoingNotification) {
+                    addAll(ONGOING_REFRESH_PULSE_SLOTS)
+                }
             }
             val targetMillis = computeNextDailyPulseMillis(
                 morningHour = appPrefs.morningDigestHour,
@@ -1542,6 +1570,21 @@ class MemoAlarmReceiver : BroadcastReceiver() {
                         Log.w("MemoAlarmReceiver", "Failed to snooze reminder by $delayMinutes minutes", e)
                     } finally {
                         pendingResult.finish()
+                    }
+                }
+            }
+
+            MemoAlarmScheduler.ACTION_ONGOING_NOTIFICATION_DISMISSED -> {
+                val ongoingEnabled = context.getSharedPreferences(
+                    ReminderSchedulePolicy.THEME_PREFS_NAME,
+                    Context.MODE_PRIVATE
+                ).getBoolean("pref_enable_ongoing_notification", true)
+                if (ongoingEnabled && DDLNotificationHelper.hasNotificationPermission(context)) {
+                    if (OngoingDismissRecoveryThrottle.recordAndShouldRecover(context)) {
+                        DDLReminderGuardianWorker.scheduleDelayedOngoingRecovery(
+                            context = context,
+                            delaySeconds = 5L
+                        )
                     }
                 }
             }

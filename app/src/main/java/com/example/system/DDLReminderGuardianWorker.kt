@@ -4,10 +4,12 @@ import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.example.data.local.LocalMemoStore
 import com.example.data.model.MemoItem
 import com.example.widget.DDLAppWidgetProvider
@@ -49,6 +51,25 @@ class DDLReminderGuardianWorker(
                 }
             }
             val activeMemos = allMemos.filter { !it.isCompleted }
+
+            val ongoingRecoveryOnly = inputData.getBoolean(KEY_ONGOING_RECOVERY_ONLY, false)
+            if (ongoingRecoveryOnly) {
+                val ongoingEnabled = context.getSharedPreferences(
+                    ReminderSchedulePolicy.THEME_PREFS_NAME,
+                    Context.MODE_PRIVATE
+                ).getBoolean("pref_enable_ongoing_notification", true)
+                if (!ongoingEnabled) {
+                    DDLNotificationHelper.cancelNotification(context, DDLNotificationHelper.ONGOING_NOTIFICATION_ID)
+                    return@withContext Result.success()
+                }
+                if (!DDLNotificationHelper.hasNotificationPermission(context)) {
+                    return@withContext Result.success()
+                }
+                DDLNotificationHelper.updateOngoingDDLNotification(context, allMemos)
+                DDLAppWidgetProvider.syncWidgetCacheAndRefresh(context, allMemos)
+                MemoAlarmScheduler.scheduleNextDailyPulse(context)
+                return@withContext Result.success()
+            }
 
             // 1. Check for genuinely missed reminder stages BEFORE rescheduling updates scheduledAt timestamps
             val smartConfig = SmartDdlReminderConfig.load(context)
@@ -111,6 +132,8 @@ class DDLReminderGuardianWorker(
     companion object {
         private const val TAG = "DDLGuardianWorker"
         private const val UNIQUE_PERIODIC_WORK_NAME = "campus_ddl_periodic_guardian_v1"
+        private const val UNIQUE_ONGOING_RECOVERY_WORK_NAME = "campus_ddl_ongoing_recovery_v1"
+        private const val KEY_ONGOING_RECOVERY_ONLY = "ongoing_recovery_only"
         private const val PREFS_GUARDIAN = "campus_ddl_guardian_prefs"
         private const val KEY_LAST_DIGEST_SLOT = "last_digest_slot"
         private const val KEY_DAILY_DIGEST_ENABLED = "daily_digest_enabled"
@@ -124,11 +147,36 @@ class DDLReminderGuardianWorker(
                 ).build()
                 WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
                     UNIQUE_PERIODIC_WORK_NAME,
-                    ExistingPeriodicWorkPolicy.UPDATE,
+                    ExistingPeriodicWorkPolicy.KEEP,
                     request
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to schedule periodic guardian worker", e)
+            }
+        }
+
+        fun scheduleDelayedOngoingRecovery(context: Context, delaySeconds: Long = 5L) {
+            try {
+                val request = OneTimeWorkRequestBuilder<DDLReminderGuardianWorker>()
+                    .setInitialDelay(delaySeconds.coerceAtLeast(1L), TimeUnit.SECONDS)
+                    .setInputData(workDataOf(KEY_ONGOING_RECOVERY_ONLY to true))
+                    .build()
+                WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                    UNIQUE_ONGOING_RECOVERY_WORK_NAME,
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to schedule delayed ongoing notification recovery", e)
+            }
+        }
+
+        fun cancelOngoingRecoveryWork(context: Context) {
+            try {
+                WorkManager.getInstance(context.applicationContext)
+                    .cancelUniqueWork(UNIQUE_ONGOING_RECOVERY_WORK_NAME)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to cancel ongoing notification recovery work", e)
             }
         }
 
@@ -293,3 +341,51 @@ class DDLReminderGuardianWorker(
         }
     }
 }
+
+/**
+ * Sliding-window throttle for automatic ongoing notification recovery after Android 14+ swipe-dismiss
+ * or system "Clear All", preventing rapid re-post loops (max 3 recoveries within 10 minutes).
+ */
+object OngoingDismissRecoveryThrottle {
+    const val WINDOW_MILLIS: Long = 10 * 60_000L
+    const val MAX_RECOVERIES_IN_WINDOW: Int = 3
+    private const val PREFS_NAME = "campus_ddl_guardian_prefs"
+    private const val KEY_RECOVERY_TIMESTAMPS = "ongoing_dismiss_recovery_timestamps"
+
+    fun evaluate(
+        recentTimestamps: List<Long>,
+        nowMillis: Long,
+        windowMillis: Long = WINDOW_MILLIS,
+        maxCount: Int = MAX_RECOVERIES_IN_WINDOW
+    ): Pair<Boolean, List<Long>> {
+        val cutoff = nowMillis - windowMillis
+        val inWindow = recentTimestamps.filter { it in cutoff..nowMillis }.sorted()
+        return if (inWindow.size < maxCount) {
+            true to (inWindow + nowMillis)
+        } else {
+            false to inWindow
+        }
+    }
+
+    fun recordAndShouldRecover(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_RECOVERY_TIMESTAMPS, null).orEmpty()
+        val existing = raw.split(",").mapNotNull { it.trim().toLongOrNull() }
+        val (allowed, updated) = evaluate(existing, nowMillis)
+        prefs.edit()
+            .putString(KEY_RECOVERY_TIMESTAMPS, updated.joinToString(","))
+            .apply()
+        return allowed
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_RECOVERY_TIMESTAMPS)
+            .apply()
+    }
+}
+
