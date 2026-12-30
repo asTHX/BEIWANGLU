@@ -160,6 +160,8 @@ jobs:
 
       - name: 编译指定版本 APK 安装包
         id: build
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           MODE="${{ steps.signing.outputs.mode }}"
           VERSION_NAME="${{ steps.version.outputs.version_name }}"

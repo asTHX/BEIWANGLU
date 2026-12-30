@@ -21,6 +21,11 @@ android {
     val cliVersionName = providers.gradleProperty("appVersionName").orNull?.takeIf { it.isNotBlank() }
     versionCode = cliVersionCode ?: 31
     versionName = cliVersionName ?: "3.4.0"
+    val googleWebClientId = providers.environmentVariable("GOOGLE_WEB_CLIENT_ID")
+      .orElse(providers.gradleProperty("GOOGLE_WEB_CLIENT_ID"))
+      .orElse("")
+      .get()
+    resValue("string", "default_web_client_id", googleWebClientId)
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
